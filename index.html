@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brickendale</title>
+<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Tap to place and dig chunky blocks in an isometric 3D meadow, drag to look around, pinch to zoom, turn the world, and peel back layers to see underground. Icon-only controls, no reading, chat or accounts.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffd27a">
+<meta name="mobile-web-app-capable" content="yes">
+</head>
+<body>
+<canvas id="world" aria-label="Your block world"></canvas>
+
+<div id="view" class="panel" role="group" aria-label="View">
+  <button type="button" id="in" aria-label="Zoom in"><svg viewBox="0 0 32 32"><path d="M16 6v20M6 16h20"/></svg></button>
+  <button type="button" id="out" aria-label="Zoom out"><svg viewBox="0 0 32 32"><path d="M6 16h20"/></svg></button>
+  <button type="button" id="turn" aria-label="Turn the world"><svg viewBox="0 0 32 32"><path d="M26 16a10 10 0 1 1-3.5-7.6"/><path d="M24 3v6.5h-6.5"/></svg></button>
+</div>
+
+<div id="layers" class="panel" role="group" aria-label="Layers">
+  <button type="button" id="up" aria-label="Show a layer more"><svg viewBox="0 0 32 32"><path d="M7 20l9-9 9 9"/></svg></button>
+  <div id="gauge" role="slider" tabindex="0" aria-label="Layers shown" aria-orientation="vertical" aria-valuemin="1"></div>
+  <button type="button" id="down" aria-label="Show a layer less"><svg viewBox="0 0 32 32"><path d="M7 12l9 9 9-9"/></svg></button>
+</div>
+
+<div id="tray" class="panel" role="group" aria-label="Blocks and shovel">
+  <button type="button" id="dig" aria-label="Dig"><svg viewBox="0 0 48 48" class="art">
+    <g transform="rotate(40 24 24)">
+      <rect x="21" y="9" width="6" height="22" rx="2" fill="#c98645"/>
+      <rect x="15" y="1" width="18" height="9" rx="4.5" fill="#f0504a"/>
+      <path d="M13 27h22v9c0 6-6 10-11 12-5-2-11-6-11-12z" fill="#8fa3b8"/>
+      <path d="M24 27h11v9c0 6-6 10-11 12z" fill="#75899f"/>
+    </g></svg></button>
+  <div id="blocks"></div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
