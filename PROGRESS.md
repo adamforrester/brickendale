@@ -1,24 +1,25 @@
 # Progress
 
-## Done: milestone 1
-Signed off after three children played it and understood it, except the layer stack (now behind a button).
+## Done
+- **Milestone 1:** build, dig, look around. Signed off after three children played it.
+- **Milestone 2:** treasure, creatures, house pieces, saving, sound.
 
-## Now: milestone 2, awaiting the creator's sign-off
-- Eggs and chests to dig up and tap open, with 1-3 stars, sparkles above buried finds, and "getting warmer" notes
-- 12 creatures that hatch, wander, and can be kept in a book or let out
-- House pieces: roof, door, window, fence, lamp, flowers, table, chair, bed. 8 more extras from chests
-- Three saved worlds, sound with a mute button
+## Now: milestone 3, awaiting the creator's sign-off
+- A shelf of worlds per child, with new random meadow, snow, volcano and ocean worlds
+- Surprise buildings: one tap builds a cottage, tower, garden or dome. Some worlds start with a building or a ruin
+- Day and night. Creatures walk to beds, open and close doors, sleep, and sit on chairs
+- Undo (80 steps)
+- Two children can tap at once on one iPad
 
 Not yet verified: frame rate, sound and saving on a real iPad.
 
 ## Ideas for next (not built)
-- Start a new world, without a small child being able to wipe a sibling's by accident
-- Surprise worlds: random landscapes, then Ocean Floor, Volcano Island and Snow Mountains
-- Surprise buildings: ready-made cottages and ruins to find or place, then decorate
-- Undo
-- Creatures that use what is built: sleep in beds, sit on chairs. Day and night
+- Two iPads in one world, needs the creator's decision (see AGENTS.md)
+- A block tray for each child when two share one iPad
 - Avatar figurine
+- Creatures that belong to each theme
 
 ## Known gaps
 - Saves live in one browser on one device. Clearing its data, or iPadOS tidying up, can lose them.
+- Worlds can't be deleted. A shelf holds 24.
 - Roofs have no corner piece.

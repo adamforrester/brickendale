@@ -1,10 +1,17 @@
+import type { Theme } from './land'
 import type { Finds } from './treasure'
 import type { World } from './world'
 
-/** One child's world, kept on this device only. */
-export interface Save { v: 1; cells: string; meta: string; finds: Finds; out: number[]; picture: string }
+/**
+ * Everything stays in this browser. Each child has a collection that follows
+ * them everywhere, and a shelf of worlds. Nothing in the game deletes a world.
+ */
+export interface Child { v: 2; finds: Finds; worlds: number[] }
+export interface SavedWorld { v: 2; theme: Theme; cells: string; meta: string; out: number[]; picture: string }
+export const SHELF = 24 // worlds per child; three full shelves fit easily in a browser's storage
 
-const key = (slot: number) => `brickendale.world.${slot}`
+const childKey = (child: number) => `brickendale.child.${child}`
+const worldKey = (child: number, world: number) => `brickendale.child.${child}.world.${world}`
 
 /** Run-length pairs as base64. A whole world is a few kilobytes. */
 export function pack(data: Uint8Array) {
@@ -27,15 +34,34 @@ export function unpack(packed: string, into: Uint8Array) {
   if (at !== into.length) throw new Error('save does not fit this world')
 }
 
-export function read(slot: number): Save | null {
+function get<T extends { v: number }>(key: string, v: number): T | null {
   try {
-    const save = JSON.parse(localStorage.getItem(key(slot)) ?? 'null') as Save | null
-    return save?.v === 1 ? save : null
+    const value = JSON.parse(localStorage.getItem(key) ?? 'null') as T | null
+    return value?.v === v ? value : null
   } catch { return null }
 }
-export function write(slot: number, world: World, rest: Pick<Save, 'finds' | 'out' | 'picture'>) {
-  try {
-    localStorage.setItem(key(slot), JSON.stringify({ v: 1, cells: pack(world.cells), meta: pack(world.meta), ...rest } satisfies Save))
-    return true
-  } catch { return false }
+function put(key: string, value: object) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true } catch { return false }
+}
+
+export function readChild(child: number): Child {
+  return get<Child>(childKey(child), 2) ?? adopt(child) ?? { v: 2, finds: { creatures: [], items: [], dry: 0 }, worlds: [] }
+}
+export const writeChild = (child: number, value: Child) => put(childKey(child), value)
+export const readWorld = (child: number, world: number) => get<SavedWorld>(worldKey(child, world), 2)
+export function writeWorld(child: number, id: number, world: World, rest: Pick<SavedWorld, 'theme' | 'out' | 'picture'>) {
+  const value: SavedWorld = { v: 2, cells: pack(world.cells), meta: pack(world.meta), ...rest }
+  // If storage is full, the world matters more than its picture.
+  return put(worldKey(child, id), value) || put(worldKey(child, id), { ...value, picture: '' })
+}
+
+/** The first version kept one world per child. It becomes the first on their shelf; the original is left in place. */
+function adopt(child: number): Child | null {
+  const old = get<{ v: number; cells: string; meta: string; finds: Finds; out: number[]; picture: string }>(`brickendale.world.${child}`, 1)
+  if (!old) return null
+  const { finds, cells, meta, out, picture } = old
+  const moved: Child = { v: 2, finds, worlds: [0] }
+  put(worldKey(child, 0), { v: 2, theme: 'meadow', cells, meta, out, picture } satisfies SavedWorld)
+  put(childKey(child), moved)
+  return moved
 }

@@ -6,10 +6,11 @@ const S = require('path').join(__dirname, 'shots')
 let fails=0
 const ok=(n,c,x='')=>{if(!c)fails++;console.log(c?'ok  ':'FAIL',n,x)}
 ;(async()=>{
-const server = await (await import('vite')).createServer({ server: { port: 5198 + Number(process.argv[2] ?? 0) }, logLevel: 'error' }); await server.listen()
+const server = await (await import('vite')).createServer({ server: { port: +(process.env.PORT ?? 5198 + Number(process.argv[2] ?? 0)) }, logLevel: 'error' }); await server.listen()
 const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const open=async(o)=>{const p=await(await b.newContext(o)).newPage();p.on('console',m=>m.type()==='error'&&ok('console error',false,m.text()));p.on('pageerror',e=>ok('page error',false,e.message));await p.goto('http://localhost:'+(5198+Number(process.argv[2]??0)));await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));if(o.keepPicker)return p;await p.evaluate(()=>game.plain());await p.waitForTimeout(1200);return p}
+const open=async(o)=>{const p=await(await b.newContext(o)).newPage();let loads=0;p.on('framenavigated',()=>{if(++loads>(o.keepPicker?2:1))console.log('NOTE page loaded',loads,'times')});p.on('console',m=>m.type()==='error'&&ok('console error',false,m.text()));p.on('pageerror',e=>ok('page error',false,e.message));await p.goto('http://localhost:'+server.config.server.port);await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));if(o.keepPicker)return p;await p.evaluate(()=>game.plain());await p.waitForTimeout(1200);return p}
 const scr=(p,x,y,z)=>p.evaluate(([x,y,z])=>game.stage.project({x,y,z}),[x,y,z]);
+const state=(p)=>p.evaluate(()=>JSON.stringify({screen:document.body.dataset.screen,reveal:document.querySelector('#reveal').className,creatures:game.finds().creatures,items:game.finds().items,herd:game.herd.all.length}));
 // Tests run at low resolution; pictures are taken at full.
 const shot=async(p,name)=>{await p.evaluate(()=>game.sharp(true));await p.waitForTimeout(700);await p.screenshot({path:`${S}/${name}.png`});await p.evaluate(()=>game.sharp(false))}
 const get=(p,x,y,z)=>p.evaluate(([x,y,z])=>game.world.get(x,y,z),[x,y,z]);
@@ -54,8 +55,11 @@ const runs=[async()=>{ // mouse
  await T('touchStart',[[s.x,s.y]]);await T('touchMove',[[s.x+7,s.y+5]]);await T('touchEnd',[]);
  ok('wobbly tap places at first touch',await get(p,11,y+1,11)===1);
  const st=()=>p.evaluate(()=>[game.stage.ppu,game.world.cells.reduce((a,c)=>a+c,0)]);const a=await st();
- await T('touchStart',[[300,500]]);await T('touchStart',[[300,500],[500,500]]);for(let i=1;i<=5;i++)await T('touchMove',[[300-20*i,500],[500+20*i,500]]);await T('touchEnd',[]);
- const d=await st();ok('pinch doubles zoom, no edit',Math.abs(d[0]/a[0]-2)<.05&&a[1]===d[1],a+' -> '+d);
+ // Touch times are given, because a slow machine would otherwise decide how far apart the fingers land.
+ const pinch=async(apart)=>{const t=Date.now()/1000,E=(type,pts,at)=>c.send('Input.dispatchTouchEvent',{type,timestamp:t+at,touchPoints:pts.map(([x,y],id)=>({x,y,id}))});
+  await E('touchStart',[[300,500]],0);await E('touchStart',[[300,500],[500,500]],apart);for(let i=1;i<=5;i++)await E('touchMove',[[300-20*i,500],[500+20*i,500]],apart+i*.02);await E('touchEnd',[],apart+.2)};
+ await pinch(.1);const d=await st();ok('pinch doubles zoom, no edit',Math.abs(d[0]/a[0]-2)<.05&&a[1]===d[1],a+' -> '+d);
+ await p.evaluate(()=>game.stage.home());const a2=await st();await pinch(.6);const d2=await st();ok('a late second finger still zooms, no edit',d2[0]/a2[0]>1.7&&a2[1]===d2[1],a2+' -> '+d2);
  const sizes=await p.$$eval('.panel button',bs=>bs.map(b=>b.getBoundingClientRect()).filter(r=>r.width).map(r=>Math.min(r.width,r.height)));ok('targets >=50px',Math.min(...sizes)>=50,Math.min(...sizes));
  await p.waitForTimeout(500);await shot(p,'touch');
 },async()=>{ // keyboard only
@@ -73,35 +77,39 @@ const runs=[async()=>{ // mouse
  await k('l');await k('Tab');await k('Enter');ok('tab reaches buttons',await p.evaluate(()=>document.activeElement.id==='in'));
 },async()=>{ // the whole treasure loop, from a brand-new world to coming back tomorrow
  const p=await open({viewport:{width:1180,height:820},keepPicker:true});
- await p.waitForTimeout(400);await shot(p,'picker-new');await p.click('#picker button:nth-child(2)');await p.waitForTimeout(600);
+ await p.waitForTimeout(400);await shot(p,'picker-new');await p.click('#picker button:nth-child(2)');await shot(p,'shelf-new');await p.click('#fresh button:nth-child(1)');await p.waitForTimeout(600);
  ok('14 finds buried',await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b===30||b===31),0))===14);
  await p.click('#dig');
  const shown=()=>p.evaluate(()=>{const w=game.world;for(let y=0;y<16;y++)for(let z=0;z<24;z++)for(let x=0;x<24;x++)if([30,31].includes(w.shown(x,y,z)))return{x,y,z,b:w.get(x,y,z)};return null});
  // Finds a spot whose top face really is what the mouse would hit, then digs like a child: near where they last dug.
- const target=(n)=>p.evaluate((n)=>{const{world:w,stage:s}=game;for(let i=n;i<600;i++){const x=8+(i*5)%11,z=8+(i*7)%11,y=w.surface(x,z);const q=s.project({x:x+.5,y:y+1,z:z+.5});if(q.x<140||q.x>1040||q.y<120||q.y>620)continue;const r=s.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);if(h&&h.x===x&&h.y===y&&h.z===z)return q}},n);
+ const target=(n)=>p.evaluate((n)=>{const{world:w,stage:s}=game;for(let i=n;i<n+400;i++){const x=5+(i*3)%14,z=5+Math.floor(i/14)%14,y=w.surface(x,z);if(![1,2,3,4,32,35].includes(w.get(x,y,z)))continue;const q=s.project({x:x+.5,y:y+1,z:z+.5});if(q.x<140||q.x>1040||q.y<120||q.y>620)continue;const r=s.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);if(h&&h.x===x&&h.y===y&&h.z===z)return q}},n);
  let digs=0,f;while(!(f=await shown())&&digs<20){const q=await target(digs*3);await p.mouse.click(q.x,q.y);digs++}
  ok('a find within a few digs',!!f&&digs<=9,digs+' digs');
  await p.waitForTimeout(500);await shot(p,'spotted');
- const vis=await p.evaluate(f=>{const{world:w,stage:s}=game;const q=s.project({x:f.x+.5,y:f.y+.5,z:f.z+.5}),r=s.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);return h&&h.x===f.x&&h.y===f.y&&h.z===f.z?q:null},f);
+ const vis=await p.evaluate(f=>game.inView(f)?game.stage.project({x:f.x+.5,y:f.y+.5,z:f.z+.5}):null,f);
  ok('the find can be seen and tapped',!!vis);
  // Make it an egg so this run always covers hatching.
  await p.evaluate(f=>{game.world.set(f.x,f.y,f.z,30);game.stage.rebuild()},f);
  await p.mouse.click(vis.x,vis.y);await p.waitForTimeout(700);await shot(p,'egg');
  for(let i=0;i<3;i++){await p.mouse.click(590,430);await p.waitForTimeout(120)}
- ok('three taps hatch it',(await p.evaluate(()=>game.finds().creatures.length))===1);await p.waitForTimeout(1500);await shot(p,'hatched');
+ ok('three taps hatch it',(await p.evaluate(()=>game.finds().creatures.length))===1,await state(p)+JSON.stringify([f,vis]));await p.waitForTimeout(1500);await shot(p,'hatched');
  await p.mouse.click(590,430);await p.waitForTimeout(500);ok('it joins the world',await p.evaluate(()=>game.herd.all.length===1&&document.body.dataset.screen==='world'));
  await p.click('#book');await p.waitForTimeout(300);ok('book shows 1 of 12',await p.$$eval('#pages button:not(.unknown)',b=>b.length)===1);
  await p.click('#pages button:not(.unknown)');ok('storing it takes it out',await p.evaluate(()=>game.herd.all.length)===0);
  await p.click('#pages button:not(.unknown)');ok('and it can go back in',await p.evaluate(()=>game.herd.all.length)===1);await p.click('#shut');
  // a chest
- const c=await p.evaluate(()=>{const w=game.world;const x=13,z=13,y=w.surface(x,z)+1;w.set(x,y,z,31);game.stage.rebuild();return game.stage.project({x:x+.5,y:y+.5,z:z+.5})});
+ const c=await p.evaluate(()=>{const{world:w,stage:g,herd:h}=game;h.all[0].next=1e12;for(let i=0;i<196;i++){const x=5+i%14,z=5+Math.floor(i/14),y=w.surface(x,z)+1;
+  if(Math.abs(h.all[0].at.x-x)+Math.abs(h.all[0].at.z-z)<5)continue;w.set(x,y,z,31);if(game.inView({x,y,z})){g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
  await p.mouse.click(c.x,c.y);await p.waitForTimeout(500);await shot(p,'chest');for(let i=0;i<3;i++){await p.keyboard.press('Space');await p.waitForTimeout(80)}
  await p.waitForTimeout(1500);await shot(p,'prize');await p.keyboard.press('Enter');await p.waitForTimeout(300);
  ok('chest prize is in the tray and picked',await p.evaluate(()=>game.finds().items.length===1)&&await p.$$eval('#blocks button[aria-pressed=true]',b=>b.length)===1);
- const before=await p.evaluate(()=>[...game.world.cells].join());await p.click('#home');await p.waitForTimeout(300);await shot(p,'picker');
- await p.reload();await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));await p.click('#picker button:nth-child(2)');await p.waitForTimeout(300);
+ const before=await p.evaluate(()=>[...game.world.cells].join());await p.click('#home');await shot(p,'shelf');
+ await p.reload();await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));await p.waitForTimeout(500);await shot(p,'picker');await p.click('#picker button:nth-child(2)');await p.click('#kept button');await p.waitForTimeout(300);
  ok('everything is still there after reloading',before===await p.evaluate(()=>[...game.world.cells].join())&&await p.evaluate(()=>game.herd.all.length===1&&game.finds().items.length===1));
- await p.click('#home');await p.click('#picker button:nth-child(1)');ok('another child\'s world is separate',await p.evaluate(()=>game.finds().creatures.length===0));
+ await p.click('#home');await p.click('#fresh button:nth-child(2)');await p.waitForTimeout(300);ok('a new world brings a friend along',await p.evaluate(()=>game.herd.all.length)===1);
+ await p.click('#home');ok('just looking at a world does not fill the shelf',await p.$$eval('#kept button',b=>b.length)===1);
+ await p.click('#fresh button:nth-child(3)');await p.click('#blocks button:nth-child(9)');{const q=await target(40);await p.mouse.click(q.x,q.y)}await p.click('#home');ok('building in it keeps both worlds',await p.$$eval('#kept button',b=>b.length)===2);
+ await p.click('#back');await p.click('#picker button:nth-child(1)');ok('another child has their own shelf',await p.$$eval('#kept button',b=>b.length)===0&&await p.evaluate(()=>game.finds().creatures.length)===0);
 },async()=>{ // houses
  const p=await open({viewport:{width:1180,height:820}});const y=(await surf(p,12,12))+1;
  const tapTop=async(x,y,z)=>{const s=await scr(p,x+.5,y,z+.5);await p.mouse.click(s.x,s.y)};
@@ -122,8 +130,31 @@ const runs=[async()=>{ // mouse
  ok('a world covered in furniture stays in budget',st.calls<60&&st.triangles<3e6,JSON.stringify(st));
 },async()=>{ // book and picker on a phone
  const p=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});await p.evaluate(()=>{game.finds().creatures.push(0,1,2,3,6,7,10,11);[0,6,10].forEach(k=>game.herd.add(k,0))});
- await p.click('#tabs button:nth-child(2)');await p.waitForTimeout(300);await shot(p,'phone');await p.click('#book');await p.waitForTimeout(300);await shot(p,'phone-book');await p.click('#shut');await p.click('#home');await p.waitForTimeout(300);await shot(p,'phone-picker');
+ await p.click('#tabs button:nth-child(2)');await p.waitForTimeout(300);await shot(p,'phone');await p.click('#book');await p.waitForTimeout(300);await shot(p,'phone-book');await p.click('#shut');await p.click('#sky');await p.waitForTimeout(100);await p.click('#home');await shot(p,'phone-shelf');await p.click('#back');await p.waitForTimeout(300);await shot(p,'phone-picker');
  ok('nothing is cut off on a phone',await p.evaluate(()=>[...document.querySelectorAll('#picker button')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=390&&r.top>=0&&r.bottom<=844})));
+},async()=>{ // two children, undo, surprise buildings
+ const p=await open({viewport:{width:1180,height:820},hasTouch:true});const c=await p.context().newCDPSession(p);
+ const T=(type,pts)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([x,y,id])=>({x,y,id}))});const sum=()=>p.evaluate(()=>[...game.world.cells].join());
+ const start=await sum(),a=await clear(p,0),b=await clear(p,6);const A=await scr(p,a.x+.5,a.y+1,a.z+.5),B=await scr(p,b.x+.5,b.y+1,b.z+.5);
+ await T('touchStart',[[A.x,A.y,1]]);await T('touchStart',[[A.x,A.y,1],[B.x,B.y,2]]);await T('touchEnd',[[B.x,B.y,2]]);await T('touchEnd',[]);
+ ok('two children can tap at the same moment',await get(p,a.x,a.y+1,a.z)===1&&await get(p,b.x,b.y+1,b.z)===1&&(a.x!==b.x||a.z!==b.z));
+ await T('touchStart',[[300,300,1]]);for(let i=1;i<5;i++)await T('touchMove',[[300+i*12,300,1]]);const d=await clear(p,20),D=await scr(p,d.x+.5,d.y+1,d.z+.5);await p.waitForTimeout(300);
+ await T('touchStart',[[348,300,1],[D.x,D.y,2]]);await T('touchEnd',[[348,300,1]]);await T('touchEnd',[]);ok('one can build while the other drags',await get(p,d.x,d.y+1,d.z)===1);
+ for(let i=0;i<3;i++)await p.click('#undo');ok('undo takes back all three',await sum()===start);ok('undo then has nothing left',await p.getAttribute('#undo','aria-disabled')==='true');
+ await p.click('#tabs button:nth-child(2)');await p.click('#blocks [aria-label="Surprise building"]');const e=await clear(p,2);const E=await scr(p,e.x+.5,e.y+1,e.z+.5);await p.mouse.click(E.x,E.y);
+ const n=await p.evaluate(()=>game.world.meta.reduce((s,m)=>s+(m&8?1:0),0));ok('one tap builds a building',n>10,n+' pieces');await p.waitForTimeout(1500);await shot(p,'surprise');
+ await p.click('#undo');ok('and one undo takes it away',await sum()===start);
+},async()=>{ // four kinds of world, and night
+ const p=await open({viewport:{width:1180,height:820},keepPicker:true});await p.click('#picker button:nth-child(3)');
+ for(const[i,name]of['meadow','snow','volcano','ocean'].entries()){await p.click(`#fresh button:nth-child(${i+1})`);await p.waitForTimeout(200);await shot(p,'land-'+name);
+  if(i<3)await p.click('#home')}
+ await p.click('#home');await p.click('#fresh button:nth-child(1)');
+ const y=await p.evaluate(()=>{game.plain();const{world:w,herd:h,stage:g}=game,y=w.surface(12,12)+1,P=(x,z,b,t=0,dy=0)=>w.place({x,y:y+dy,z},b,t);
+  P(10,14,21,0);P(12,14,21,0);P(14,14,21,0);P(11,11,17);P(14,11,17);P(16,13,20,0);P(8,13,29);for(let x=8;x<12;x++)P(x,8,x===9?15:8);
+  [[0,10,16],[10,12,17],[6,14,16],[7,16,16],[3,8,17]].forEach(([k,x,z])=>h.add(k,performance.now(),{x,y:h.top(x,z),z}));g.rebuild();g.zoom(1.7,590,400);return y});
+ await p.click('#sky');await p.waitForFunction(()=>game.herd.all.every(c=>c.asleep)&&game.stage.dark===1,null,{timeout:30000});
+ ok('at night they find the beds',await p.evaluate(y=>game.herd.all.filter(c=>c.at.y===y+1&&c.at.z===14).length,y)===3);await shot(p,'night');
+ await p.click('#sky');await p.waitForFunction(()=>game.herd.all.every(c=>!c.asleep));ok('morning wakes them',true);
 }]
 const only=process.argv[2];const queue=only?[runs[only]]:runs
 // Two at a time: more just starve each other when rendering without a graphics card.

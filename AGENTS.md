@@ -24,7 +24,8 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - `src/world.ts` block grid, layers, digging/placing rules, raycast, world generation. No graphics code.
 - `src/blocks.ts` block types. Append only: saves will store ids.
 - `src/stage.ts` three.js rendering and camera. Block patterns are drawn in the shader; there are no textures.
-- `src/treasure.ts` burying, finding and opening treasure. `src/creatures.ts` who can hatch. `src/herd.ts` how they wander. `src/save.ts` saves.
+- `src/land.ts` random landscapes for the four themes. `src/buildings.ts` surprise buildings and fitting them in. `src/history.ts` undo.
+- `src/treasure.ts` burying, finding and opening treasure. `src/creatures.ts` who can hatch. `src/herd.ts` how they wander, sit and go to bed. `src/save.ts` saves.
 - `src/models.ts` every creature and furniture model, built in code. `src/reveal.ts` the opening moment. `src/sound.ts` synthesised sound.
 - `src/input.ts` mouse, touch and pinch. `src/main.ts` tools, layers, keyboard, wiring.
 
@@ -34,13 +35,16 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 ## Done means
 `npm test`, `npm run play` and `npm run build` pass, you have looked at the pictures in `test/shots/`, and `PROGRESS.md` is current.
 
-`npm run play 3` runs one scenario (0-5). Rendering is software-only and slow in a container.
+`npm run play 3` runs one scenario (0-7). Rendering is software-only and slow in a container.
 
 ## Decisions
 - **Rarity without the slot machine.** Kids love seeing whether a find is rare, so finds have 1-3 stars. But every find is new until the set is complete, nothing can be bought or missed, and nothing is timed.
 - **Treasure comes to the child.** 14 finds are always buried. After 6 empty digs one moves into the wall of the hole. Finds always end up where the camera can see them.
 - **Decorations for houses are never locked.** Chests only add extras.
-- **Three separate worlds**, so siblings can't undo each other's work. Saves are in localStorage; keep old saves loading.
+- **Three children, each with a shelf of worlds.** A new world never replaces an old one and nothing in the game deletes one, so there is nothing to guard. Creatures and chest finds belong to the child and follow them into every world. Saves are in localStorage; keep old saves loading.
+- **Closed doors keep pets in by day.** At night creatures may open one to reach a bed, and close it behind them.
+- **Every finger is its own tap**, so two children can build on one iPad. Only fingers that land together and move are a pinch.
+- **No online play yet.** Two iPads in one world would change the rules on multiplayer and on-device saves. The creator has to decide that first.
 - **Layers are behind a button.** Children didn't understand them in the main view.
 - **Real 3D, locked isometric camera**, instead of flat tiles. Kenney's Isometric Blocks (CC0) was the earlier choice, but fixed-angle pictures can't be turned to see behind a hill, and every later creature would need matching art.
 - **One instanced mesh, no chunks.** The world is a fixed 24x24x16 tabletop. `npm run play` checks the worst case. Revisit if worlds grow.

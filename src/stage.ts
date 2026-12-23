@@ -13,6 +13,7 @@ const MAX_PPU = 120
 const CRUMBS = 90
 
 interface Anim { kind: 'pop' | 'shake'; start: number }
+const GLOWS: Record<string, [number, number]> = { lamp: [0.74, 2.6], star: [0.64, 2.8], window: [0.5, 1.5], magic: [0.7, 1.3] }
 interface Crumb { p: THREE.Vector3; v: THREE.Vector3; start: number; size: number; block: number; fall: number; life: number }
 interface Slot { mesh: THREE.InstancedMesh; slot: number; turn: number; lift: number }
 
@@ -165,7 +166,12 @@ export class Stage {
   private material = blockMaterial()
   private paint = new THREE.MeshLambertMaterial({ vertexColors: true })
   private furniture = new Furniture(this.scene, this.paint)
-  private critters: { body: THREE.Mesh; shade: THREE.Mesh }[] = []
+  private critters: { body: THREE.Mesh; shade: THREE.Mesh; awake: THREE.BufferGeometry; sleepy: THREE.BufferGeometry }[] = []
+  private sky = new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75)
+  private glow: THREE.InstancedMesh
+  private table: THREE.Mesh
+  private dark = 0 // 0 is day, 1 is night
+  night = false
   reveal: Reveal | null = null
   detail = 2 // most device pixels per CSS pixel
 
@@ -195,7 +201,18 @@ export class Stage {
     this.blocks = new BlockMesh(this.box, this.material, world.cells.length)
     this.blocks.castShadow = this.blocks.receiveShadow = true
     this.crumbMesh = new BlockMesh(this.box, this.material, CRUMBS)
-    this.scene.add(this.blocks, this.crumbMesh, new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75))
+    this.scene.add(this.blocks, this.crumbMesh, this.sky)
+
+    // Lamps and windows glow at night: soft discs facing the camera, cheaper than real lights.
+    this.glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { power: { value: 0 } },
+      vertexShader: `varying vec2 v; void main() { v = uv - 0.5; vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float size = length(instanceMatrix[0].xyz); c.xy += position.xy * size; c.z += 1.2; gl_Position = projectionMatrix * c; }`,
+      fragmentShader: `varying vec2 v; uniform float power; void main() { float k = max(0.0, 1.0 - length(v) * 2.0); gl_FragColor = vec4(1.0, 0.68, 0.26, k * k * power); }`,
+    }), 400)
+    this.glow.frustumCulled = false
+    this.glow.count = 0
+    this.scene.add(this.glow)
 
     this.target = new THREE.Vector3(world.w / 2, 5, world.d / 2)
     this.sun.castShadow = true
@@ -206,7 +223,7 @@ export class Stage {
     this.sun.target.position.set(world.w / 2, 4, world.d / 2)
     this.scene.add(this.sun, this.sun.target)
 
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ color: 0x7a3d10, opacity: 0.2 }))
+    const table = this.table = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ color: 0x7a3d10, opacity: 0.2 }))
     table.rotation.x = -Math.PI / 2
     table.receiveShadow = true
     this.scene.add(table)
@@ -218,7 +235,7 @@ export class Stage {
       body.receiveShadow = true
       body.visible = shade.visible = false
       this.scene.add(body, shade)
-      this.critters.push({ body, shade })
+      this.critters.push({ body, shade, awake: body.geometry, sleepy: creatureGeometry(def.name, true) })
     }
 
     const frame = frameGeometry()
@@ -242,7 +259,7 @@ export class Stage {
     mesh.upload()
     return mesh
   }
-  creature(kind: number): THREE.Object3D { return new THREE.Mesh(this.critters[kind].body.geometry, this.paint) }
+  creature(kind: number): THREE.Object3D { return new THREE.Mesh(this.critters[kind].awake, this.paint) }
 
   /** Draws the pictures for the tray and the creature book from the real models, so they always match. */
   icons(size = 144) {
@@ -270,9 +287,9 @@ export class Stage {
   }
 
   /** A small picture of the world for the world picker. */
-  snapshot() {
-    const w = 360, h = 270, keep = { target: this.target.clone(), ppu: this.ppu, yaw: this.yaw, width: this.width, height: this.height, frame: this.frame.visible }
-    this.width = w; this.height = h; this.ppu = 9.4; this.yaw = Math.PI / 4
+  snapshot(backdrop: string) {
+    const w = 360, h = 270, keep = { target: this.target.clone(), ppu: this.ppu, yaw: this.yaw, dark: this.dark, width: this.width, height: this.height, frame: this.frame.visible }
+    this.width = w; this.height = h; this.ppu = 9.4; this.yaw = Math.PI / 4; this.dark = 0
     this.target.set(this.world.w / 2, 4, this.world.d / 2)
     this.frame.visible = false
     this.renderer.setPixelRatio(1)
@@ -281,10 +298,10 @@ export class Stage {
     const flat = document.createElement('canvas')
     flat.width = w; flat.height = h
     const pen = flat.getContext('2d')!
-    pen.fillStyle = '#ffdc90'
+    pen.fillStyle = backdrop
     pen.fillRect(0, 0, w, h)
     pen.drawImage(this.canvas, 0, 0)
-    this.width = keep.width; this.height = keep.height; this.ppu = keep.ppu; this.yaw = keep.yaw
+    this.width = keep.width; this.height = keep.height; this.ppu = keep.ppu; this.yaw = keep.yaw; this.dark = keep.dark
     this.target.copy(keep.target)
     this.frame.visible = keep.frame
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail))
@@ -301,6 +318,7 @@ export class Stage {
     this.ppu = Math.max(30, this.fitAll())
     this.anims.clear()
     this.crumbs = []
+    this.dark = this.night ? 1 : 0
     this.setFrame(null)
   }
 
@@ -323,7 +341,7 @@ export class Stage {
     const m = new THREE.Matrix4()
     this.slots.clear()
     this.furniture.begin()
-    let n = 0
+    let n = 0, lit = 0
     for (let y = 0; y <= w.cut; y++) for (let z = 0; z < w.d; z++) for (let x = 0; x < w.w; x++) {
       if (!w.get(x, y, z)) continue
       const block = w.shown(x, y, z), at = { x, y, z }, def = BLOCKS[block - 1]
@@ -332,6 +350,8 @@ export class Stage {
         const shape = def.shape === 'door' && meta & OPEN ? 'doorOpen' : def.shape
         const slot = this.furniture.add(shape, m.makeRotationY(turn * Math.PI / 2).setPosition(x + 0.5, y, z + 0.5))
         this.slots.set(w.index(x, y, z), { mesh: this.furniture.get(shape), slot, turn, lift: 0 })
+        const glow = GLOWS[def.shape]
+        if (glow && lit < 400) this.glow.setMatrixAt(lit++, m.makeScale(glow[1], glow[1], glow[1]).setPosition(x + 0.5, y + glow[0], z + 0.5))
         if (shape === 'fence') FENCE.forEach(([dx, dz], i) => {
           const next = w.get(x + dx, y, z + dz)
           if (next && (isCube(next) || ['fence', 'door'].includes(BLOCKS[next - 1].shape!))) {
@@ -348,6 +368,8 @@ export class Stage {
     this.blocks.count = n
     this.blocks.upload()
     this.furniture.finish()
+    this.glow.count = lit
+    this.glow.instanceMatrix.needsUpdate = true
     this.renderer.shadowMap.needsUpdate = true
     this.invalidate()
   }
@@ -363,9 +385,9 @@ export class Stage {
     return true
   }
 
-  animate(c: Cell, kind: Anim['kind']) {
+  animate(c: Cell, kind: Anim['kind'], delay = 0) {
     if (this.calm.matches && kind === 'pop') return
-    this.anims.set(this.world.index(c.x, c.y, c.z), { kind, start: performance.now() })
+    this.anims.set(this.world.index(c.x, c.y, c.z), { kind, start: performance.now() + delay })
     this.invalidate()
   }
 
@@ -494,6 +516,8 @@ export class Stage {
 
     const turnLeft = this.yawGoal - this.yaw
     if (Math.abs(turnLeft) > 0.002) { this.yaw += turnLeft * (1 - Math.exp(-dt * 11)); busy = true } else this.yaw = this.yawGoal
+    const dusk = (this.night ? 1 : 0) - this.dark
+    if (Math.abs(dusk) > 0.004) { this.dark += this.calm.matches ? dusk : Math.sign(dusk) * Math.min(Math.abs(dusk), dt * 0.7); busy = true }
     if (this.glide) {
       this.target.lerp(this.glide, 1 - Math.exp(-dt * 10))
       if (this.target.distanceTo(this.glide) < 0.02) this.glide = null
@@ -510,7 +534,8 @@ export class Stage {
       const { w, d } = this.world
       pos.set(index % w + 0.5, Math.floor(index / (w * d)) + s.lift, Math.floor(index / w) % d + 0.5)
       scale.set(1, 1, 1)
-      if (k < 1 && anim.kind === 'pop') {
+      if (k < 0) scale.setScalar(0.001) // still waiting its turn
+      else if (k < 1 && anim.kind === 'pop') {
         const q = 1 - Math.exp(-k * 6) * Math.cos(k * 11) * 0.55
         scale.set(2 - q, q, 2 - q).multiplyScalar(Math.min(1, 0.55 + k * 2))
         pos.y -= (1 - scale.y) * s.lift
@@ -543,13 +568,15 @@ export class Stage {
     for (const { body, shade } of this.critters) body.visible = shade.visible = false
     for (const c of this.herd.all) {
       if (c.at.y > this.world.cut + 1) continue
-      const { body, shade } = this.critters[c.kind], p = this.herd.where(c, now)
+      const { body, shade, awake, sleepy } = this.critters[c.kind], p = this.herd.where(c, now)
+      body.geometry = c.asleep ? sleepy : awake
       const k = c.length ? Math.min(1, Math.max(0, (now - c.start) / c.length)) : 0
       const stretch = this.calm.matches ? 0 : Math.sin(k * Math.PI) * 0.12
       body.visible = shade.visible = true
       body.position.set(p.x, p.y, p.z)
       body.rotation.y = c.facing
-      body.scale.set(1.1 - stretch / 2, 1.1 + stretch, 1.1 - stretch / 2)
+      const snug = c.asleep ? 0.12 : 0
+      body.scale.set(1.1 - stretch / 2 + snug / 2, 1.1 + stretch - snug, 1.1 - stretch / 2)
       shade.position.set(p.x, Math.min(p.y, k < 0.5 ? c.from.y : c.at.y) + 0.02, p.z)
     }
   }
@@ -560,6 +587,15 @@ export class Stage {
     this.sun.position.set(-0.75, 1.5, 0.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(32).add(this.sun.target.position)
     if (this.yaw !== this.shadowYaw) this.renderer.shadowMap.needsUpdate = true
     this.shadowYaw = this.yaw
+    const n = this.dark
+    this.sun.intensity = 2.5 - 1.95 * n
+    this.sun.color.setRGB(1 - 0.45 * n, 0.9 - 0.25 * n, 0.72 + 0.28 * n)
+    this.sky.intensity = 1.75 - 0.75 * n
+    this.sky.color.setRGB(1 - 0.5 * n, 1 - 0.42 * n, 1)
+    this.sky.groundColor.setRGB(0.69 - 0.45 * n, 0.46 - 0.2 * n, 0.25 + 0.25 * n)
+    ;(this.table.material as THREE.ShadowMaterial).opacity = 0.2 * (1 - n)
+    this.glow.visible = n > 0.02
+    ;(this.glow.material as THREE.ShaderMaterial).uniforms.power.value = n * 0.75
     this.renderer.render(this.scene, this.camera)
     if (!withReveal || !this.reveal) return
     this.reveal.update(this.width / this.height)

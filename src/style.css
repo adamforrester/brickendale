@@ -44,6 +44,8 @@ button svg.fill { fill: currentColor; stroke: none; width: 68%; }
 #peel[aria-expanded=true] { background: var(--pick); color: #fff; }
 #sound .off, #sound[aria-pressed=false] .on { display: none; }
 #sound[aria-pressed=false] .off { display: inline; }
+#sky .on, #sky[aria-pressed=true] .off { display: none; }
+#sky[aria-pressed=true] .on { display: inline; }
 #book.hello { animation: hello .9s; }
 @keyframes hello { 30% { transform: scale(1.35) rotate(-10deg); background: #ffcb2e; } 60% { transform: scale(1.2) rotate(9deg); } }
 #gauge {
@@ -80,9 +82,9 @@ button svg.fill { fill: currentColor; stroke: none; width: 68%; }
 @media (prefers-reduced-motion: reduce) { button, button img { transition: none; } #book.hello, .stars svg { animation: none !important; } }
 
 /* Screens over the world. Only one shows at a time: see body[data-screen]. */
-#reveal, #shelf, #picker { position: absolute; inset: 0; display: none; }
+#reveal, #shelf, #picker, #worlds { position: absolute; inset: 0; display: none; }
 body:not([data-screen=world]) .panel { visibility: hidden; }
-[data-screen=reveal] #reveal, [data-screen=book] #shelf, [data-screen=picker] #picker { display: grid; }
+[data-screen=reveal] #reveal, [data-screen=book] #shelf, [data-screen=picker] #picker, [data-screen=worlds] #worlds { display: grid; }
 
 .stars { display: flex; justify-content: center; }
 .stars svg { width: auto; height: 100%; fill: #ffcb2e; stroke: #b9750a; stroke-width: 1.4; }
@@ -129,3 +131,36 @@ body:not([data-screen=world]) .panel { visibility: hidden; }
   #picker { grid-template-columns: minmax(0, 210px); }
   #picker svg { width: 34%; margin-block: 2px 6px; }
 }
+
+/* The table the world stands on changes with the place and the hour. */
+body::before, body::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s; }
+[data-theme=snow]::before { opacity: 1; background: radial-gradient(circle at 50% 42%, #e6f3fb, #b9d8ec 70%); }
+[data-theme=volcano]::before { opacity: 1; background: radial-gradient(circle at 50% 42%, #aee6e4, #6cc7cf 70%); }
+[data-theme=ocean]::before { opacity: 1; background: radial-gradient(circle at 50% 30%, #7cc9ea, #2f86bd 75%); }
+body::after { background: radial-gradient(circle at 50% 42%, #3b4a86, #1d2450 75%); }
+body.night::after { opacity: 1; }
+#world { z-index: 1; }
+.panel, #reveal, #shelf, #picker, #worlds { z-index: 2; }
+
+#worlds { grid-template-rows: auto 1fr; gap: 18px; padding: max(16px, env(safe-area-inset-top)) var(--gap) 0; background: radial-gradient(circle at 50% 42%, #ffe2a0, var(--table) 70%); }
+#worlds .top { display: flex; align-items: center; gap: 14px; }
+#back { background: var(--wood); box-shadow: 0 5px 0 var(--edge); border-radius: 50%; }
+#whose { display: grid; flex: none; }
+#whose svg { width: calc(var(--size) * 1.1); }
+#fresh { display: flex; gap: 12px; margin-left: auto; }
+#fresh button { position: relative; width: clamp(62px, 12vmin, 108px); height: clamp(62px, 12vmin, 108px); border-radius: 26px; box-shadow: inset 0 0 0 5px var(--wood), 0 5px 0 var(--edge); padding: 10px; }
+#fresh svg { position: absolute; right: -7px; top: -7px; width: 34px; stroke-width: 4; stroke: #fff; }
+#fresh circle { fill: #5cb838; stroke: var(--wood); stroke-width: 2; }
+#kept { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 42vw), 1fr)); gap: 16px; align-content: start; overflow-y: auto; touch-action: pan-y; padding: 4px 4px 30px; }
+#kept button { width: 100%; height: auto; padding: 9px; border-radius: 28px; background: var(--wood); box-shadow: 0 5px 0 var(--edge); touch-action: pan-y; }
+#kept img { height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 20px; }
+@media (max-width: 600px) and (orientation: portrait) {
+  #worlds .top { flex-wrap: wrap; }
+  #fresh { width: 100%; justify-content: space-between; margin: 4px 0 0; gap: 8px; }
+}
+
+/* Nothing made yet: the four new worlds fill the screen. */
+#worlds.empty #fresh { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; display: grid; grid-template-columns: repeat(4, auto); gap: clamp(14px, 3vw, 30px); }
+#worlds.empty #fresh button { width: clamp(100px, 20vmin, 190px); height: clamp(100px, 20vmin, 190px); border-radius: 40px; }
+#worlds.empty #fresh svg { width: 48px; }
+@media (max-width: 600px) and (orientation: portrait) { #worlds.empty #fresh { grid-template-columns: repeat(2, auto); } #worlds.empty #fresh button { width: 36vw; height: 36vw; } }

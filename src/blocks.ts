@@ -12,6 +12,7 @@ export interface BlockDef {
   turns?: boolean // has a front
   soft?: boolean // creatures can walk through it
   hidden?: boolean // never in the tray
+  first?: boolean // leads its tray tab
 }
 
 const model = (name: string, shape: string, tint: number, more: Partial<BlockDef> = {}): BlockDef =>
@@ -53,11 +54,24 @@ export const BLOCKS: BlockDef[] = [
 
   model('Egg', 'egg', 0xfff1d6, { hidden: true, tab: undefined }),
   model('Chest', 'chest', 0xc98645, { hidden: true, tab: undefined }),
+
+  { name: 'Snow', top: 0xffffff, body: 0xb5794a, pattern: PATTERN.grass },
+  { name: 'Ice', top: 0xa9e4f7, body: 0xa9e4f7, pattern: PATTERN.gem },
+  { name: 'Snowy pine', top: 0xffffff, body: 0x2f7d5b, pattern: PATTERN.grass },
+  { name: 'Dark rock', top: 0x6b5f6e, body: 0x6b5f6e, pattern: PATTERN.speckle },
+  { name: 'Lava', top: 0xff8a1f, body: 0xff8a1f, pattern: PATTERN.leaves },
+  { name: 'Pink coral', top: 0xff8f9f, body: 0xff8f9f, pattern: PATTERN.leaves },
+  { name: 'Purple coral', top: 0xa884ec, body: 0xa884ec, pattern: PATTERN.leaves },
+  model('Seaweed', 'seaweed', 0x3aa88a, { soft: true }),
+  model('Shell', 'shell', 0xffc9b8, { soft: true, turns: true }),
+  // A tool, not a block: it builds a whole surprise building and is never stored in a world.
+  model('Surprise building', 'cottage', 0xd9574a, { first: true }),
 ]
 
 export const id = (name: string) => BLOCKS.findIndex((b) => b.name === name) + 1
 
 export const EGG = id('Egg'), CHEST = id('Chest')
+export const SURPRISE = id('Surprise building'), LAVA = id('Lava')
 export const isTreasure = (block: number) => block === EGG || block === CHEST
 /** Fills its whole cell, so it hides what is behind it. */
 export const isCube = (block: number) => block > 0 && !BLOCKS[block - 1].shape

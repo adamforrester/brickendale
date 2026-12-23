@@ -1,12 +1,11 @@
 import { BLOCKS, CHEST, EGG, id, isTreasure } from './blocks'
 import { CREATURES } from './creatures'
-import { PLACED, SIDES, type Cell, type Random, type World } from './world'
+import { GROUND, PLACED, SIDES, type Cell, type Random, type World } from './world'
 
 export const HIDDEN = 14 // always this many buried, so a world never runs out
 export const PATIENCE = 6 // digs without a find before treasure comes to the child
 
-const GROUND = ['Dirt', 'Sand', 'Stone'].map(id)
-const SURFACE = [...GROUND, id('Grass')]
+const SURFACE = [...GROUND, id('Grass'), id('Snow')]
 
 /** What a child has collected in one world. */
 export interface Finds { creatures: number[]; items: number[]; dry: number }

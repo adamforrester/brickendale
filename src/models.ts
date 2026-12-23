@@ -7,9 +7,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * One unit is one block. The origin is the middle of the floor and +z is the front.
  */
 type V3 = [number, number, number]
+const EYE = 0x33251f, GLINT = 0xfffffe
 
 class Kit {
   private parts: THREE.BufferGeometry[] = []
+  /** Sleepy models have their eyes shut. */
+  constructor(private sleepy = false) {}
 
   private add(g: THREE.BufferGeometry, [x, y, z]: V3, color: number, [rx, ry, rz]: V3 = [0, 0, 0]) {
     g = g.index ? g.toNonIndexed() : g
@@ -26,6 +29,8 @@ class Kit {
     return this.add(new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.1, h / 2.1, d / 2.1)), at, color, turn)
   }
   ball([w, h, d]: V3, at: V3, color: number, turn?: V3) {
+    if (this.sleepy && color === EYE) { h *= 0.22; w *= 1.25; d *= 1.15 }
+    if (this.sleepy && color === GLINT) return this
     const big = Math.max(w, h, d), [a, b] = big < 0.13 ? [6, 5] : big < 0.24 ? [8, 6] : big < 0.4 ? [12, 8] : [18, 12]
     return this.add(new THREE.SphereGeometry(0.5, a, b).scale(w, h, d), at, color, turn)
   }
@@ -41,8 +46,8 @@ class Kit {
   /** Big shiny eyes and rosy cheeks: every creature looks friendly. */
   face(y: number, z: number, gap: number, size = 0.1, cheeks = true) {
     return this.pair((s) => {
-      this.ball([size, size * 1.15, size * 0.6], [s * gap, y, z], 0x33251f)
-      this.ball([size * 0.36, size * 0.36, size * 0.3], [s * gap + size * 0.16, y + size * 0.25, z + size * 0.25], 0xffffff)
+      this.ball([size, size * 1.15, size * 0.6], [s * gap, y, z], EYE)
+      this.ball([size * 0.36, size * 0.36, size * 0.3], [s * gap + size * 0.16, y + size * 0.25, z + size * 0.25], GLINT)
       if (cheeks) this.ball([size * 0.95, size * 0.55, size * 0.4], [s * (gap + size * 0.75), y - size * 0.95, z - size * 0.2], 0xff9c9c)
     })
   }
@@ -153,6 +158,23 @@ export const SHAPES: Record<string, () => THREE.BufferGeometry> = {
   },
   star: () => new Kit().tube(0.24, 0.1, [0, 0.05, 0], 0xb784f0).tube(0.05, 0.3, [0, 0.2, 0], 0xb784f0)
     .shape(starShape(0.38, 0.14), [0, 0.64, 0], 0xffd43b).done(),
+  seaweed() {
+    const kit = new Kit()
+    for (const [x, z, n, c] of [[-0.18, 0.1, 5, 0x3aa88a], [0.16, 0.16, 4, 0x57c98a], [0.04, -0.2, 6, 0x2f8f7a]]) {
+      for (let i = 0; i < n; i++) kit.ball([0.17, 0.24, 0.09], [x + Math.sin(i * 1.3 + x * 9) * 0.06, 0.09 + i * 0.15, z], c, [0, i * 0.6, 0])
+    }
+    return kit.done()
+  },
+  shell() {
+    const kit = new Kit()
+    for (let i = -3; i <= 3; i++) kit.ball([0.14, 0.5 - Math.abs(i) * 0.035, 0.14], [Math.sin(i * 0.36) * 0.24, 0.05 + Math.cos(i * 0.36) * 0.22, 0], i % 2 ? 0xffc9b8 : 0xff9f98, [0, 0, -i * 0.36])
+    return kit.ball([0.26, 0.12, 0.2], [0, 0.06, 0], 0xff9f98).done()
+  },
+  cottage() { // the surprise-building button
+    const kit = new Kit().box([0.86, 0.46, 0.7], [0, 0.24, 0], 0xfff3dd).box([0.2, 0.32, 0.05], [0, 0.17, 0.36], 0x3c9be8)
+    kit.pair((s) => kit.box([0.15, 0.15, 0.05], [s * 0.27, 0.27, 0.36], 0x9fdcf5).box([1, 0.1, 0.56], [0, 0.64, s * 0.2], 0xd9574a, [s * 0.75, 0, 0]))
+    return kit.box([0.8, 0.2, 0.36], [0, 0.54, 0], 0xfff3dd).shape(starShape(0.2, 0.08), [0.34, 0.98, 0.2], 0xffcb2e, [0, 0.7, 0.2]).done()
+  },
   egg() {
     const kit = new Kit().ball([0.7, 0.88, 0.7], [0, 0.46, 0], 0xfff3dc)
     for (const [a, y, s, c] of [[0.3, 0.6, 0.2, 0xff8fb4], [1.5, 0.45, 0.22, 0x7cc7e8], [-0.8, 0.4, 0.21, 0xffcb2e], [2.8, 0.6, 0.2, 0xb784f0], [4, 0.36, 0.22, 0x6cc96a], [0.6, 0.27, 0.17, 0x6cc96a]]) {
@@ -181,7 +203,7 @@ const CREATURE_KITS: Record<string, (k: Kit) => void> = {
   },
   Frog(k) {
     k.ball([0.58, 0.42, 0.54], [0, 0.24, 0], 0x6cc94f).ball([0.44, 0.26, 0.36], [0, 0.19, 0.12], 0xd6f2a8)
-      .pair((s) => k.ball([0.2, 0.2, 0.2], [s * 0.15, 0.46, 0.1], 0x6cc94f).ball([0.13, 0.14, 0.08], [s * 0.15, 0.48, 0.18], 0x33251f).ball([0.05, 0.05, 0.03], [s * 0.15 + 0.02, 0.51, 0.215], 0xffffff)
+      .pair((s) => k.ball([0.2, 0.2, 0.2], [s * 0.15, 0.46, 0.1], 0x6cc94f).ball([0.13, 0.14, 0.08], [s * 0.15, 0.48, 0.18], EYE).ball([0.05, 0.05, 0.03], [s * 0.15 + 0.02, 0.51, 0.215], GLINT)
         .ball([0.22, 0.2, 0.34], [s * 0.27, 0.12, -0.08], 0x58b43d).ball([0.16, 0.05, 0.16], [s * 0.2, 0.03, 0.2], 0x58b43d).ball([0.08, 0.05, 0.04], [s * 0.2, 0.31, 0.24], 0xff9c9c))
       .box([0.2, 0.025, 0.03], [0, 0.29, 0.27], 0x3f7f2c, undefined, 0.01)
   },
@@ -193,22 +215,22 @@ const CREATURE_KITS: Record<string, (k: Kit) => void> = {
       const up = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, y, z)), e = new THREE.Euler().setFromQuaternion(up)
       k.cone(0.06, 0.17, [x * 0.3, 0.3 + y * 0.27, -0.1 + z * 0.28], i % 2 ? 0x6e4a35 : 0xa87a5a, [e.x, e.y, e.z], 6)
     }
-    k.cone(0.1, 0.18, [0, 0.21, 0.35], 0xf2cfa0, [Math.PI / 2, 0, 0]).ball([0.09, 0.08, 0.08], [0, 0.22, 0.44], 0x33251f).face(0.3, 0.27, 0.11, 0.085)
+    k.cone(0.1, 0.18, [0, 0.21, 0.35], 0xf2cfa0, [Math.PI / 2, 0, 0]).ball([0.09, 0.08, 0.08], [0, 0.22, 0.44], 0x33261f).face(0.3, 0.27, 0.11, 0.085)
       .pair((s) => k.ball([0.11, 0.07, 0.15], [s * 0.14, 0.03, 0.16], 0xd9ab78))
   },
   Snail(k) {
     k.ball([0.26, 0.15, 0.76], [0, 0.08, 0.04], 0xf5d28e).ball([0.24, 0.32, 0.22], [0, 0.23, 0.32], 0xf5d28e).tube(0.27, 0.24, [0, 0.35, -0.08], 0xe87fa8, [0, 0, Math.PI / 2])
       .pair((s) => k.tube(0.2, 0.05, [s * 0.12, 0.35, -0.08], 0xffb7d0, [0, 0, Math.PI / 2]).tube(0.11, 0.06, [s * 0.14, 0.35, -0.08], 0xb784f0, [0, 0, Math.PI / 2])
-        .tube(0.02, 0.2, [s * 0.07, 0.45, 0.34], 0xf5d28e).ball([0.09, 0.09, 0.09], [s * 0.07, 0.56, 0.34], 0x33251f).ball([0.03, 0.03, 0.03], [s * 0.07 + 0.015, 0.58, 0.38], 0xffffff).ball([0.07, 0.04, 0.03], [s * 0.08, 0.22, 0.41], 0xff9c9c))
+        .tube(0.02, 0.2, [s * 0.07, 0.45, 0.34], 0xf5d28e).ball([0.09, 0.09, 0.09], [s * 0.07, 0.56, 0.34], EYE).ball([0.03, 0.03, 0.03], [s * 0.07 + 0.015, 0.58, 0.38], GLINT).ball([0.07, 0.04, 0.03], [s * 0.08, 0.22, 0.41], 0xff9c9c))
   },
   Ladybird(k) {
     k.ball([0.58, 0.44, 0.6], [0, 0.26, -0.04], 0xee4438).box([0.025, 0.05, 0.42], [0, 0.465, -0.07], 0x33251f, undefined, 0.01).ball([0.36, 0.32, 0.26], [0, 0.25, 0.26], 0x4a3a44)
       .pair((s) => k.ball([0.13, 0.05, 0.13], [s * 0.14, 0.445, 0.04], 0x33251f, [0, 0, -s * 0.5]).ball([0.13, 0.05, 0.13], [s * 0.16, 0.42, -0.18], 0x33251f, [-0.4, 0, -s * 0.6])
-        .ball([0.12, 0.13, 0.07], [s * 0.09, 0.3, 0.365], 0xffffff).ball([0.065, 0.075, 0.05], [s * 0.085, 0.3, 0.395], 0x33251f)
+        .ball([0.12, 0.13, 0.07], [s * 0.09, 0.3, 0.365], 0xffffff).ball([0.065, 0.075, 0.05], [s * 0.085, 0.3, 0.395], EYE)
         .tube(0.014, 0.18, [s * 0.09, 0.45, 0.3], 0x33251f, [0.3, 0, -s * 0.4]).ball([0.06, 0.06, 0.06], [s * 0.125, 0.54, 0.33], 0xffcb2e).ball([0.08, 0.05, 0.04], [s * 0.13, 0.2, 0.36], 0xff9c9c).ball([0.1, 0.07, 0.12], [s * 0.2, 0.04, 0.1], 0x33251f))
   },
   Fox(k) {
-    k.ball([0.4, 0.38, 0.5], [0, 0.25, -0.06], 0xf08a3c).ball([0.46, 0.38, 0.38], [0, 0.5, 0.14], 0xf08a3c).cone(0.13, 0.2, [0, 0.43, 0.36], 0xfff6e6, [Math.PI / 2, 0, 0]).ball([0.07, 0.06, 0.06], [0, 0.44, 0.46], 0x33251f)
+    k.ball([0.4, 0.38, 0.5], [0, 0.25, -0.06], 0xf08a3c).ball([0.46, 0.38, 0.38], [0, 0.5, 0.14], 0xf08a3c).cone(0.13, 0.2, [0, 0.43, 0.36], 0xfff6e6, [Math.PI / 2, 0, 0]).ball([0.07, 0.06, 0.06], [0, 0.44, 0.46], 0x33261f)
       .ball([0.26, 0.26, 0.46], [0, 0.3, -0.42], 0xf08a3c, [0.6, 0, 0]).ball([0.19, 0.19, 0.22], [0, 0.42, -0.59], 0xfff6e6)
       .pair((s) => k.cone(0.1, 0.22, [s * 0.15, 0.74, 0.1], 0xf08a3c, [0, 0, -s * 0.2], 4).cone(0.055, 0.13, [s * 0.15, 0.72, 0.15], 0x5a3a2e, [0, 0, -s * 0.2], 4).box([0.11, 0.14, 0.12], [s * 0.12, 0.07, 0.1], 0x5a3a2e))
       .face(0.54, 0.31, 0.12)
@@ -246,8 +268,8 @@ const CREATURE_KITS: Record<string, (k: Kit) => void> = {
   },
 }
 
-export function creatureGeometry(name: string) {
-  const kit = new Kit()
+export function creatureGeometry(name: string, sleepy = false) {
+  const kit = new Kit(sleepy)
   CREATURE_KITS[name](kit)
   return kit.done()
 }

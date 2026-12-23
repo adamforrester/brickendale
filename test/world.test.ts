@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { meadow, World } from '../src/world'
+import { meadow } from '../src/land'
+import { World } from '../src/world'
 
 const down = { x: 0, y: -1, z: 0 }
 function slab(height: number) {

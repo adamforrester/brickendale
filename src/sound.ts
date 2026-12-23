@@ -51,6 +51,11 @@ export const play = {
   no: () => note(220, 0, 0.14, 0.2, 'sine', 0.85),
   tap: () => note(660, 0, 0.07, 0.15, 'sine', 1.1),
   turn: () => { note(440, 0, 0.07, 0.2); note(550, 0.06, 0.08, 0.2) },
+  undo: () => { note(520, 0, 0.08, 0.2, 'sine', 0.7); note(390, 0.07, 0.1, 0.2, 'sine', 0.7) },
+  build: () => [0, 1, 2, 3, 4, 5].forEach((i) => { note(SCALE[i] / 2, i * 0.16, 0.12, 0.25, 'triangle', 0.85) }),
+  sunset: () => [5, 3, 2, 0].forEach((n, i) => note(SCALE[n] / 2, i * 0.22, 0.5, 0.16, 'sine')),
+  sunrise: () => [0, 2, 3, 5].forEach((n, i) => note(SCALE[n], i * 0.14, 0.35, 0.14, 'sine')),
+  snore: (voice: number) => note(voice / 2, 0, 0.5, 0.14, 'sine', 0.7),
   door: (open: boolean) => { note(open ? 330 : 440, 0, 0.12, 0.25); note(open ? 440 : 330, 0.09, 0.14, 0.25) },
   /** Getting warmer: one soft note, or three quick bright ones when very close. */
   warm: (level: number) => { for (let i = 0; i < (level === 2 ? 3 : 1); i++) note(level === 2 ? SCALE[3 + i * 2] : SCALE[1], 0.12 + i * 0.07, 0.22, 0.16, 'sine') },

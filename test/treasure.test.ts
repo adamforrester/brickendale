@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { BLOCKS, CHEST, EGG, id, isTreasure } from '../src/blocks'
 import { CREATURES } from '../src/creatures'
 import { pack, unpack } from '../src/save'
-import { dug, HIDDEN, open, PATIENCE, stock, warmth, type Finds } from '../src/treasure'
-import { meadow, seeded, World } from '../src/world'
+import { dug, HIDDEN, isNatural, open, PATIENCE, stock, warmth, type Finds } from '../src/treasure'
+import { landscape, meadow, THEMES } from '../src/land'
+import { seeded, World } from '../src/world'
 
 const none = (): Finds => ({ creatures: [], items: [], dry: 0 })
 const count = (w: World) => w.cells.reduce((n, b) => n + (isTreasure(b) ? 1 : 0), 0)
 const each = (w: World, f: (x: number, y: number, z: number) => void) => {
   for (let y = 0; y < w.h; y++) for (let z = 0; z < w.d; z++) for (let x = 0; x < w.w; x++) f(x, y, z)
 }
-const fresh = (seed: number) => { const w = meadow(new World(), seed); stock(w, seeded(seed)); return w }
+const fresh = (seed: number) => { const w = landscape(new World(), THEMES[seed % 4], seed); stock(w, seeded(seed)); return w }
 
 describe('hiding treasure', () => {
   it('every new world is full of it, and none of it shows', () => {
@@ -34,12 +35,12 @@ describe('digging', () => {
     let worst = 0
     for (let seed = 0; seed < 12; seed++) { const start = fresh(seed); for (let n = 0; n < 40; n++) {
       const w = new World(), random = seeded(seed * 100 + n), finds = none()
-      w.cells.set(start.cells)
+      w.cells.set(start.cells); w.meta.set(start.meta)
       let c = { x: Math.floor(random() * 24), y: 0, z: Math.floor(random() * 24) }
       let digs = 0, found = false
       while (!found && digs < 60) {
         c.y = w.surface(c.x, c.z)
-        const natural = ['Grass', 'Dirt', 'Sand', 'Stone'].map(id).includes(w.get(c.x, c.y, c.z))
+        const natural = isNatural(w, c)
         if (!w.dig(c)) { c = { ...c, x: (c.x + 1) % 24 }; continue }
         if (natural) { digs++; dug(w, c, finds, random) }
         found = w.cells.some((b, i) => isTreasure(b) && w.exposed(i % 24, Math.floor(i / 576), Math.floor(i / 24) % 24))
