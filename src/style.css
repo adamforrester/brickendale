@@ -164,3 +164,7 @@ body.night::after { opacity: 1; }
 #worlds.empty #fresh button { width: clamp(120px, 26vmin, 250px); height: clamp(120px, 26vmin, 250px); border-radius: 40px; }
 #worlds.empty #fresh svg { width: 48px; }
 @media (max-width: 600px) and (orientation: portrait) { #worlds.empty #fresh { grid-template-columns: repeat(2, auto); } #worlds.empty #fresh button { width: 36vw; height: 36vw; } }
+
+#spin { position: relative; background: #ffe7b8; }
+#spin svg { position: absolute; right: -5px; top: -7px; width: 30px; stroke: #fff; stroke-width: 3.5; }
+#spin circle { fill: #3c9be8; stroke: var(--wood); stroke-width: 2; }

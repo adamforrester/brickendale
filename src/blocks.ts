@@ -10,6 +10,7 @@ export interface BlockDef {
   tab?: 'house' | 'treasure' // which tray tab; plain blocks have none
   stars?: 1 | 2 | 3 // treasure only: common, rare, very rare
   turns?: boolean // has a front
+  inWall?: boolean // belongs in a wall, and lines up with it
   soft?: boolean // creatures can walk through it
   hidden?: boolean // never in the tray
   first?: boolean // leads its tray tab
@@ -34,8 +35,8 @@ export const BLOCKS: BlockDef[] = [
   { name: 'White', top: 0xfffaf0, body: 0xfffaf0, pattern: PATTERN.plain },
 
   model('Roof', 'roof', 0xd9574a, { turns: true }),
-  model('Door', 'door', 0x3c9be8, { turns: true }),
-  model('Window', 'window', 0x9fdcf5, { turns: true }),
+  model('Door', 'door', 0x3c9be8, { turns: true, inWall: true }),
+  model('Window', 'window', 0x9fdcf5, { turns: true, inWall: true }),
   model('Fence', 'fence', 0xfff3dd),
   model('Lamp', 'lamp', 0xffd95a),
   model('Flowers', 'flowers', 0xff8fb4, { soft: true }),

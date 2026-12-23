@@ -144,8 +144,8 @@ class Furniture {
   finish() { for (const mesh of this.meshes.values()) mesh.instanceMatrix.needsUpdate = true }
 }
 
-function frameGeometry() {
-  const s = 1.04, t = 0.07, parts: THREE.BufferGeometry[] = []
+function frameGeometry(t: number) {
+  const s = 1.04, parts: THREE.BufferGeometry[] = []
   for (const a of [-s / 2, s / 2]) for (const b of [-s / 2, s / 2]) {
     parts.push(new THREE.BoxGeometry(s + t, t, t).translate(0, a, b))
     parts.push(new THREE.BoxGeometry(t, s + t, t).translate(a, 0, b))
@@ -238,10 +238,12 @@ export class Stage {
       this.critters.push({ body, shade, awake: body.geometry, sleepy: creatureGeometry(def.name, true) })
     }
 
-    const frame = frameGeometry()
+    const frame = frameGeometry(0.07)
     const solid = new THREE.Mesh(frame, new THREE.MeshBasicMaterial({ color: 0xffffff }))
-    const behind = new THREE.Mesh(frame, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthTest: false }))
-    this.frame.add(solid, behind)
+    const behind = new THREE.Mesh(frame, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, depthFunc: THREE.GreaterDepth, depthWrite: false }))
+    // A dark rim, so the ring shows on snow and white blocks as well as on grass.
+    const rim = new THREE.Mesh(frameGeometry(0.15), new THREE.MeshBasicMaterial({ color: 0x6b4423, side: THREE.BackSide }))
+    this.frame.add(rim, solid, behind)
     this.frame.visible = false
     this.scene.add(this.frame)
 
@@ -282,6 +284,12 @@ export class Stage {
     }
     return {
       blocks: BLOCKS.map((_, i) => shoot(this.piece(i + 1), [4, 4.5, 4], 1)),
+      /** Pieces with a front, seen from each of the four sides. */
+      turned: BLOCKS.map((def, i) => def.turns ? [0, 1, 2, 3].map((turn) => {
+        const piece = this.piece(i + 1)
+        piece.rotation.y = turn * Math.PI / 2
+        return shoot(piece, [4, 4.5, 4], 0.95)
+      }) : []),
       creatures: CREATURES.map((_, i) => shoot(this.creature(i), [2.2, 2.2, 5], 1.35)),
     }
   }

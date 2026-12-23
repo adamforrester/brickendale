@@ -16,6 +16,9 @@ export const OPEN = 4, PLACED = 8
  * The block grid plus the "cut": the highest layer currently shown.
  * Layers above the cut still exist, but can't be seen, tapped or changed.
  */
+/** The four cells around one, on the same level. */
+export const besides = (c: Cell): Cell[] => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ x: c.x + x, y: c.y, z: c.z + z }))
+
 export class World {
   readonly cells: Uint8Array
   readonly meta: Uint8Array
@@ -101,6 +104,40 @@ export class World {
     // Building up out of a cut-away view lifts the view, so a new block is never invisible.
     if (c.y > this.cut) this.setCut(c.y)
     return true
+  }
+
+  private isWall(x: number, y: number, z: number) {
+    const block = this.get(x, y, z)
+    return !!block && (isCube(block) || !!BLOCKS[block - 1].inWall)
+  }
+  private walls({ x, y, z }: Cell) {
+    const on = (dx: number, dz: number) => Number(this.isWall(x + dx, y, z + dz))
+    return { x: on(1, 0) + on(-1, 0), z: on(0, 1) + on(0, -1) }
+  }
+
+  /** The turn that lines a door or window up with the wall it is in, or `wish` when the wall doesn't say. */
+  wallTurn(c: Cell, wish: number) {
+    const { x, z } = this.walls(c)
+    let odd = z > x
+    if (x === z) { // a corner or open ground: match a door or window directly above or below
+      const mate = [-1, 1].map((dy) => ({ ...c, y: c.y + dy })).find((m) => { const b = this.get(m.x, m.y, m.z); return b && BLOCKS[b - 1].inWall })
+      if (!mate) return wish
+      odd = this.metaAt(mate) % 2 === 1
+    }
+    return (wish % 2 === 1) === odd ? wish : (wish + 1) % 4
+  }
+
+  /** Doors and windows beside `c` that were standing alone line up with it, now that it starts a wall. */
+  joinWall(c: Cell) {
+    if (!this.isWall(c.x, c.y, c.z)) return
+    for (const n of besides(c)) {
+      const block = this.get(n.x, n.y, n.z)
+      if (!block || !BLOCKS[block - 1].inWall) continue
+      const { x, z } = this.walls(n)
+      if (x + z > 1) continue // already part of a wall: leave it how the child has it
+      const meta = this.metaAt(n)
+      this.setMeta(n, (meta & ~3) | this.wallTurn(n, meta & 3))
+    }
   }
 
   /** The bottom layer can't be dug, so there is never a hole through the world. */

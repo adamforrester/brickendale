@@ -9,6 +9,7 @@
 - Surprise buildings: one tap builds a cottage, tower, garden or dome. Some worlds start with a building or a ruin
 - Day and night. Creatures walk to beds, open and close doors, sleep, and sit on chairs
 - "New world" buttons show a tiny scene of each theme (single blocks were unclear)
+- Doors and windows line up with their wall, a turn button for pieces with a front, and a placement ring that shows on snow
 - Undo (80 steps)
 - Two children can tap at once on one iPad
 

@@ -11,7 +11,7 @@ import { readChild, readWorld, SHELF, unpack, writeChild, writeWorld, type Child
 import { play, sound, wake } from './sound'
 import { Stage } from './stage'
 import { dug, hint, isNatural, open, stock, warmth, type Finds, type Prize } from './treasure'
-import { OPEN, World, type Cell, type Hit } from './world'
+import { besides, OPEN, World, type Cell, type Hit } from './world'
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!
 const $$ = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)]
@@ -34,6 +34,7 @@ let finds: Finds = shelf.finds
 const log = new History(world)
 let tool = 1 // a block id, or DIG
 let spin = 0 // extra quarter turns, remembered from the last piece turned
+let latest: Cell | null = null // the piece just placed, which the turn button turns
 let cursor: { x: number; z: number } | null = null // keyboard only
 let screen: 'picker' | 'worlds' | 'world' | 'book' | 'reveal' = 'picker'
 
@@ -140,6 +141,7 @@ function arrive(friends: number[]) {
   friends.forEach((kind) => herd.add(kind, performance.now()))
   cursor = null
   spin = 0
+  latest = null
   touched = false
   document.body.dataset.theme = theme
   $('#layers').hidden = true
@@ -189,6 +191,7 @@ dig.addEventListener('click', () => { play.tap(); pick(DIG) })
 
 function pick(next: number) {
   tool = next
+  latest = null
   if (tool !== DIG) { tab = BLOCKS[tool - 1].tab; if (!tools.has(tool)) drawTray() }
   dig.setAttribute('aria-pressed', String(tool === DIG))
   tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i] === tab)))
@@ -200,6 +203,7 @@ function pick(next: number) {
       tray.scrollTo({ left: left - tray.clientWidth / 2 + b.offsetWidth / 2, behavior: calm() ? 'auto' : 'smooth' })
     }
   }
+  showSpin()
   showCursor()
 }
 
@@ -273,12 +277,44 @@ function spotted(c: Cell) {
 /** Pieces with a front face the child, plus whatever turn they last chose. */
 const facing = () => (stage.quarter + spin) % 4
 
+/** The piece the turn button would turn, if it is still there. */
+const turnable = () => latest && world.get(latest.x, latest.y, latest.z) === tool ? latest : null
+const spinner = $('#spin')
+/** The turn button shows the piece the way it faces on screen right now. */
+function showSpin() {
+  const pictures = tool === DIG ? [] : icons.turned[tool - 1]
+  spinner.hidden = !pictures.length
+  if (!pictures.length) return
+  const c = turnable()
+  spinner.querySelector('img')!.src = pictures[c ? ((world.metaAt(c) & 3) - stage.quarter + 4) % 4 : spin]
+}
+function turnPiece(c: Cell) {
+  const meta = world.metaAt(c), next = (meta + 1) & 3
+  log.record([c], () => world.setMeta(c, (meta & ~3) | next))
+  spin = (next - stage.quarter + 4) % 4
+  latest = c
+  play.turn()
+  changed()
+  stage.animate(c, 'pop')
+}
+spinner.addEventListener('click', () => {
+  const c = turnable()
+  if (c) return turnPiece(c)
+  spin = (spin + 1) % 4
+  play.turn()
+  showSpin()
+})
+
 function placeAt(c: Cell, against: Cell) {
   if (tool === SURPRISE) return buildAt(c, against)
   const def = BLOCKS[tool - 1]
   let placed = false
-  if (world.inside(c.x, c.y, c.z)) log.record([c], () => { placed = world.place(c, tool, def.turns ? facing() : 0) })
+  if (world.inside(c.x, c.y, c.z)) log.record([c, ...besides(c).filter((n) => world.inside(n.x, n.y, n.z))], () => {
+    placed = world.place(c, tool, def.inWall ? world.wallTurn(c, facing()) : def.turns ? facing() : 0)
+    if (placed) world.joinWall(c)
+  })
   if (!placed) return refuse(against)
+  latest = c
   play.place(tool)
   changed()
   stage.animate(c, 'pop')
@@ -303,6 +339,8 @@ function undo() {
   const cells = log.undo()
   if (!cells.length) return play.no()
   play.undo()
+  const c = turnable()
+  if (c) spin = ((world.metaAt(c) & 3) - stage.quarter + 4) % 4
   changed()
   if (cells.length < 8) for (const i of cells) stage.animate({ x: i % world.w, y: Math.floor(i / (world.w * world.d)), z: Math.floor(i / world.w) % world.d }, 'pop')
   showCursor()
@@ -317,18 +355,18 @@ function use(c: Cell, face: 'top' | 'side' | 'key') {
   const meta = world.metaAt(c)
   if (def.shape === 'door' && face !== 'top') {
     world.setMeta(c, meta ^ OPEN)
+    if (tool === block) latest = c
     play.door(!(meta & OPEN))
   } else if (face === 'key' || (face === 'top' && tool === block)) {
-    world.setMeta(c, (meta & ~3) | ((meta + 1) & 3))
-    spin = ((meta & 3) + 1 - stage.quarter + 4) % 4
-    play.turn()
+    turnPiece(c)
+    return true
   } else return false
   changed()
   stage.animate(c, 'pop')
   return true
 }
 
-function redraw() { stage.rebuild(); showLayers(); $('#undo').ariaDisabled = String(log.empty) }
+function redraw() { stage.rebuild(); showLayers(); showSpin(); $('#undo').ariaDisabled = String(log.empty) }
 function changed() { redraw(); saveSoon() }
 
 function hit(x: number, y: number) {
@@ -550,7 +588,7 @@ herd.onDoor = (at, open) => {
 $('#in').addEventListener('click', () => stage.zoom(1.3))
 $('#out').addEventListener('click', () => stage.zoom(1 / 1.3))
 $('#turn').addEventListener('click', () => { play.turn(); turn(1) })
-function turn(q: number) { stage.setFrame(null); stage.turn(q); if (cursor) showCursor() }
+function turn(q: number) { stage.setFrame(null); stage.turn(q); showSpin(); if (cursor) showCursor() }
 
 const speaker = $('#sound')
 try { sound.muted = localStorage.getItem('brickendale.muted') === '1' } catch { /* default to on */ }
@@ -611,6 +649,7 @@ function step(by: number) {
 
 const KEYS: Record<string, () => void> = {
   Backspace: () => act('dig'), Delete: () => act('dig'), x: () => act('dig'), r: () => act('use'),
+  f: () => { if (!spinner.hidden) spinner.click() },
   d: () => pick(DIG), 0: () => pick(DIG), ',': () => step(-1), '.': () => step(1),
   t: () => { const open = tabs.filter((b) => !b.hidden); open[(open.findIndex((b) => b.ariaPressed === 'true') + 1) % open.length].click() },
   '+': () => stage.zoom(1.3), '=': () => stage.zoom(1.3), '-': () => stage.zoom(1 / 1.3),

@@ -118,6 +118,12 @@ const runs=[async()=>{ // mouse
  let s=await scr(p,12.5,y+.45,15);await p.mouse.click(s.x,s.y);ok('tapping a door opens it',(await m()&4)===4&&await get(p,12,y,15)===0);
  await p.mouse.click(s.x,s.y);ok('and closes it',(await m()&4)===0);await p.mouse.click(s.x,s.y);
  await p.click('#blocks [aria-label=Bed]');await tapTop(15,y,9);const t0=await p.evaluate(y=>game.world.metaAt({x:15,y,z:9})&3,y);await tapTop(15,y+1,9);ok('tapping its top turns a bed',(await p.evaluate(y=>game.world.metaAt({x:15,y,z:9})&3,y))===(t0+1)%4);
+ const turnOf=(x,z)=>p.evaluate(([x,y,z])=>game.world.metaAt({x,y,z})&3,[x,y,z]);
+ ok('the turn button is there for a bed',await p.isVisible('#spin'));const b0=await turnOf(15,9);await p.click('#spin');ok('and turns the one just placed',await turnOf(15,9)===(b0+1)%4);await p.click('#undo');ok('undo turns it back',await turnOf(15,9)===b0);
+ await p.click('#blocks [aria-label=Bed]');await p.click('#spin');await tapTop(11,y,9);ok('the next one keeps the direction shown',await turnOf(11,9)===(b0+1)%4,b0+' '+await turnOf(11,9));
+ await p.evaluate(y=>{game.world.place({x:12,y,z:9},8);game.stage.rebuild()},y);await p.click('#blocks [aria-label=Window]');await shot(p,'spin');await tapTop(12,y,10);ok('a window lines up with a side wall',await turnOf(12,10)%2===1);
+ await p.keyboard.press('f');ok('F turns it too',await turnOf(12,10)%2===0);await p.keyboard.press('f');
+ await p.click('#blocks [aria-label=Roof]');ok('no turn button for a lamp',(await p.click('#blocks [aria-label=Lamp]'),await p.isHidden('#spin')));
  await p.evaluate(y=>{const{world:w,herd:h,stage:g}=game;const P=(x,dy,z,b,t=0)=>w.place({x,y:y+dy,z},b,t);
   for(let x=9;x<14;x++)for(let z=11;z<15;z++){if(x===12&&z===14)continue;if(x===9||x===13||z===11||z===14){P(x,0,z,x===10&&z===14?15:8,0);}}
   for(let x=9;x<14;x++){P(x,1,14,13,0);P(x,1,11,13,2);P(x,1,12,8);P(x,1,13,8)}
@@ -148,6 +154,7 @@ const runs=[async()=>{ // mouse
  const p=await open({viewport:{width:1180,height:820},keepPicker:true});await p.click('#picker button:nth-child(3)');
  for(const[i,name]of['meadow','snow','volcano','ocean'].entries()){await p.click(`#fresh button:nth-child(${i+1})`);await p.waitForTimeout(200);await shot(p,'land-'+name);
   if(i<3)await p.click('#home')}
+ await p.click('#home');await p.click('#fresh button:nth-child(2)');await p.waitForTimeout(200);await p.evaluate(()=>{game.sharp(true);game.stage.zoom(2)});{const q=await clear(p,30);const r=await scr(p,q.x+.5,q.y+1,q.z+.5);await p.mouse.move(r.x,r.y);await p.waitForTimeout(500);await p.screenshot({path:'test/shots/ring.png',clip:{x:Math.max(0,r.x-220),y:Math.max(0,r.y-170),width:440,height:340}});await p.evaluate(()=>game.sharp(false))}
  await p.click('#home');await p.click('#fresh button:nth-child(1)');
  const y=await p.evaluate(()=>{game.plain();const{world:w,herd:h,stage:g}=game,y=w.surface(12,12)+1,P=(x,z,b,t=0,dy=0)=>w.place({x,y:y+dy,z},b,t);
   P(10,14,21,0);P(12,14,21,0);P(14,14,21,0);P(11,11,17);P(14,11,17);P(16,13,20,0);P(8,13,29);for(let x=8;x<12;x++)P(x,8,x===9?15:8);

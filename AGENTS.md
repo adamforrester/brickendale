@@ -43,6 +43,7 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - **Decorations for houses are never locked.** Chests only add extras.
 - **Three children, each with a shelf of worlds.** A new world never replaces an old one and nothing in the game deletes one, so there is nothing to guard. Creatures and chest finds belong to the child and follow them into every world. Saves are in localStorage; keep old saves loading.
 - **Closed doors keep pets in by day.** At night creatures may open one to reach a bed, and close it behind them.
+- **Doors and windows line up with the wall they are put in**, or join the first wall to reach them. After that they stay as the child turns them. A turn button shows in the tray for any piece with a front; it turns the piece just placed.
 - **Every finger is its own tap**, so two children can build on one iPad. Only fingers that land together and move are a pinch.
 - **No online play yet.** Two iPads in one world would change the rules on multiplayer and on-device saves. The creator has to decide that first.
 - **Layers are behind a button.** Children didn't understand them in the main view.

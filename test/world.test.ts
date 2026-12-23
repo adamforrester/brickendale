@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { meadow } from '../src/land'
+import { id } from '../src/blocks'
 import { World } from '../src/world'
 
 const down = { x: 0, y: -1, z: 0 }
@@ -94,5 +95,41 @@ describe('layers', () => {
     const w = slab(4); w.set(1, 2, 1, 0); w.setCut(1)
     expect(w.place({ x: 1, y: 2, z: 1 }, 5)).toBe(true)
     expect(w.cut).toBe(2)
+  })
+})
+
+describe('doors and windows', () => {
+  const door = id('Door'), pane = id('Window'), brick = id('Brick')
+  const at = (x: number, z: number, y = 8) => ({ x, y, z })
+  const put = (w: World, c: { x: number; y: number; z: number }, block: number, wish = 0) => { w.place(c, block, w.wallTurn(c, wish)); w.joinWall(c) }
+  const side = (w: World, c: { x: number; y: number; z: number }) => (w.metaAt(c) & 1 ? 'z' : 'x')
+
+  it('line up with the wall on all four sides of a house, whichever way the child is looking', () => {
+    for (let wish = 0; wish < 4; wish++) {
+      const w = new World(), gaps = [[8, 4], [8, 12], [4, 8], [12, 8]]
+      for (let x = 4; x <= 12; x++) for (let z = 4; z <= 12; z++) {
+        if ((x === 4 || x === 12 || z === 4 || z === 12) && !gaps.some(([a, b]) => a === x && b === z)) w.place(at(x, z), brick)
+      }
+      gaps.forEach(([x, z], i) => put(w, at(x, z), i % 2 ? door : pane, wish))
+      expect(gaps.map(([x, z]) => side(w, at(x, z)))).toEqual(['x', 'x', 'z', 'z'])
+    }
+  })
+  it('placed first, line up when a wall reaches them, then stay how the child turns them', () => {
+    const w = new World()
+    put(w, at(5, 5), door)
+    expect(side(w, at(5, 5))).toBe('x')
+    put(w, at(5, 6), brick)
+    expect(side(w, at(5, 5))).toBe('z')
+    w.setMeta(at(5, 5), 0)
+    put(w, at(5, 4), brick)
+    expect(side(w, at(5, 5))).toBe('x')
+  })
+  it('match the window below, and otherwise face as asked', () => {
+    const w = new World()
+    put(w, at(5, 5), pane, 1)
+    put(w, at(5, 5, 9), pane, 0)
+    expect(side(w, at(5, 5, 9))).toBe('z')
+    put(w, at(9, 9), pane, 3)
+    expect(w.metaAt(at(9, 9)) & 3).toBe(3)
   })
 })
