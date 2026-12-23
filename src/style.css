@@ -148,7 +148,7 @@ body.night::after { opacity: 1; }
 #whose { display: grid; flex: none; }
 #whose svg { width: calc(var(--size) * 1.1); }
 #fresh { display: flex; gap: 12px; margin-left: auto; }
-#fresh button { position: relative; width: clamp(62px, 12vmin, 108px); height: clamp(62px, 12vmin, 108px); border-radius: 26px; box-shadow: inset 0 0 0 5px var(--wood), 0 5px 0 var(--edge); padding: 10px; }
+#fresh button { position: relative; width: clamp(72px, 14vmin, 124px); height: clamp(72px, 14vmin, 124px); border-radius: 26px; box-shadow: inset 0 0 0 5px var(--wood), 0 5px 0 var(--edge); padding: 6px; }
 #fresh svg { position: absolute; right: -7px; top: -7px; width: 34px; stroke-width: 4; stroke: #fff; }
 #fresh circle { fill: #5cb838; stroke: var(--wood); stroke-width: 2; }
 #kept { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 42vw), 1fr)); gap: 16px; align-content: start; overflow-y: auto; touch-action: pan-y; padding: 4px 4px 30px; }
@@ -161,6 +161,6 @@ body.night::after { opacity: 1; }
 
 /* Nothing made yet: the four new worlds fill the screen. */
 #worlds.empty #fresh { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; display: grid; grid-template-columns: repeat(4, auto); gap: clamp(14px, 3vw, 30px); }
-#worlds.empty #fresh button { width: clamp(100px, 20vmin, 190px); height: clamp(100px, 20vmin, 190px); border-radius: 40px; }
+#worlds.empty #fresh button { width: clamp(120px, 26vmin, 250px); height: clamp(120px, 26vmin, 250px); border-radius: 40px; }
 #worlds.empty #fresh svg { width: 48px; }
 @media (max-width: 600px) and (orientation: portrait) { #worlds.empty #fresh { grid-template-columns: repeat(2, auto); } #worlds.empty #fresh button { width: 36vw; height: 36vw; } }

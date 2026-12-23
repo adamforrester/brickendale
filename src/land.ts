@@ -39,6 +39,27 @@ export function meadow(world = new World()) {
   return world
 }
 
+/** A tiny scene that stands for each theme on its "new world" button. */
+export function miniature(theme: Theme) {
+  const size = theme === 'volcano' ? 7 : 5, world = new World(size, 9, size)
+  const put = (block: number, ...at: number[][]) => at.forEach(([x, y, z]) => world.set(x, y, z, block))
+  const heights = {
+    meadow: [[2, 2, 1, 1, 1], [2, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1]],
+    snow: [[4, 3, 2, 1, 1], [3, 3, 2, 1, 1], [2, 2, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1]],
+volcano: [[2, 2, 3, 2, 2, 1, 1], [2, 4, 4, 4, 2, 1, 1], [3, 4, 6, 4, 3, 1, 1], [2, 4, 4, 4, 2, 1, 1], [2, 2, 3, 2, 2, 1, 1], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1]],
+    ocean: [[2, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1]],
+  }[theme]
+  const top = { meadow: GRASS, snow: SNOW, volcano: ROCK, ocean: SAND }[theme]
+  heights.forEach((row, x) => row.forEach((h, z) => {
+    for (let y = 0; y <= h; y++) world.set(x, y, z, y === h ? (theme === 'volcano' && h === 1 ? (x > 5 || z > 5 ? SAND : GRASS) : top) : theme === 'ocean' ? SAND : theme === 'volcano' ? ROCK : DIRT)
+  }))
+  if (theme === 'meadow') { tree(world, 1, 2, 3); put(FLOWERS, [4, 2, 1], [3, 2, 4]) }
+  if (theme === 'snow') { tree(world, 3, 1, 2, PINE); put(ICE, [2, 1, 4], [3, 1, 4], [3, 1, 3]) }
+  if (theme === 'volcano') put(LAVA, [2, 6, 2], [3, 4, 2], [4, 3, 2], [5, 1, 2])
+  if (theme === 'ocean') { put(PINK, [1, 2, 1], [1, 3, 1], [1, 4, 1], [2, 4, 1], [1, 3, 2]); put(PURPLE, [4, 2, 0], [4, 3, 0]); put(WEED, [0, 2, 3], [3, 2, 2], [2, 2, 4]); put(SHELL, [4, 2, 3]) }
+  return world
+}
+
 /** A different landscape for every seed, always with open ground to build on. */
 export function landscape(world: World, theme: Theme, seed: number) {
   const random = seeded(seed), between = (a: number, b: number) => a + random() * (b - a)

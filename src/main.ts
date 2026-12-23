@@ -5,7 +5,7 @@ import { CREATURES } from './creatures'
 import { Herd } from './herd'
 import { History } from './history'
 import { listen } from './input'
-import { FACE, landscape, meadow, THEMES, type Theme } from './land'
+import { FACE, landscape, meadow, miniature, THEMES, type Theme } from './land'
 import { Reveal } from './reveal'
 import { readChild, readWorld, SHELF, unpack, writeChild, writeWorld, type Child } from './save'
 import { play, sound, wake } from './sound'
@@ -23,6 +23,7 @@ const herd = new Herd(world, Math.random, calm)
 const canvas = $<HTMLCanvasElement>('#world')
 const stage = new Stage(canvas, world, herd)
 const icons = stage.icons()
+const scenes = Object.fromEntries(THEMES.map((kind) => [kind, stage.diorama(miniature(kind))])) as Record<Theme, string>
 
 let child = 0 // whose shelf is open: star, heart or moon
 let shelf: Child = readChild(0)
@@ -76,7 +77,7 @@ function showPicker() {
   cards.forEach((card, i) => {
     const { worlds } = readChild(i)
     const picture = worlds.length ? readWorld(i, worlds[worlds.length - 1])?.picture : ''
-    card.querySelector('img')!.src = picture || icons.blocks[0]
+    card.querySelector('img')!.src = picture || scenes.meadow
     card.classList.toggle('new', !picture)
   })
   show('picker')
@@ -93,7 +94,7 @@ function showWorlds(whose: number) {
   $('#whose').replaceChildren(cards[child].querySelector('svg')!.cloneNode(true))
   fresh.replaceChildren()
   if (shelf.worlds.length < SHELF) for (const kind of THEMES) {
-    const b = button(fresh, `New ${kind} world`, icons.blocks[FACE[kind] - 1])
+    const b = button(fresh, `New ${kind} world`, scenes[kind])
     b.style.background = SKY[kind]
     b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15"/><path d="M16 9v14M9 16h14"/></svg>')
     b.addEventListener('click', () => { play.spotted(); start(kind) })
@@ -102,7 +103,7 @@ function showWorlds(whose: number) {
   for (const id of [...shelf.worlds].reverse()) {
     const save = readWorld(child, id)
     if (!save) continue
-    const b = button(kept, `My ${save.theme} world`, save.picture || icons.blocks[FACE[save.theme] - 1])
+    const b = button(kept, `My ${save.theme} world`, save.picture || scenes[save.theme])
     b.addEventListener('click', () => { play.tap(); resume(id) })
   }
   $('#worlds').classList.toggle('empty', !kept.childElementCount)

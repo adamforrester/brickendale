@@ -286,6 +286,29 @@ export class Stage {
     }
   }
 
+  /** A picture of a tiny world with a clear background, for a button. */
+  diorama(world: World, size = 380) {
+    const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(0xfff3dc, 2.5)
+    sun.position.set(-0.45, 1.5, 0.8)
+    scene.add(sun, new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75))
+    for (let x = 0; x < world.w; x++) for (let y = 0; y < world.h; y++) for (let z = 0; z < world.d; z++) {
+      const block = world.get(x, y, z)
+      if (!block) continue
+      const piece = this.piece(block)
+      piece.position.add(new THREE.Vector3(x - world.w / 2 + 0.5, y, z - world.d / 2 + 0.5))
+      scene.add(piece)
+    }
+    const camera = new THREE.OrthographicCamera(-4.3, 4.3, 4.3, -4.3, 0.1, 60)
+    camera.zoom = 5 / world.w
+    camera.updateProjectionMatrix()
+    camera.position.set(20, 19.2, 20)
+    camera.lookAt(0, 2.6, 0)
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(size, size, false)
+    this.renderer.render(scene, camera)
+    return this.canvas.toDataURL()
+  }
+
   /** A small picture of the world for the world picker. */
   snapshot(backdrop: string) {
     const w = 360, h = 270, keep = { target: this.target.clone(), ppu: this.ppu, yaw: this.yaw, dark: this.dark, width: this.width, height: this.height, frame: this.frame.visible }

@@ -8,6 +8,7 @@
 - A shelf of worlds per child, with new random meadow, snow, volcano and ocean worlds
 - Surprise buildings: one tap builds a cottage, tower, garden or dome. Some worlds start with a building or a ruin
 - Day and night. Creatures walk to beds, open and close doors, sleep, and sit on chairs
+- "New world" buttons show a tiny scene of each theme (single blocks were unclear)
 - Undo (80 steps)
 - Two children can tap at once on one iPad
 
