@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Brickendale</title>
-<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Tap to place and dig chunky blocks in an isometric 3D meadow, drag to look around, pinch to zoom, turn the world, and peel back layers to see underground. Icon-only controls, no reading, chat or accounts.">
+<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Build houses with doors, roofs and furniture in an isometric 3D meadow, dig up eggs and treasure chests, and hatch creatures that roam the world and fill a collection book. Three separate worlds saved on the device. Icon-only controls, no reading, chat or accounts.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffd27a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,15 +15,27 @@
   <button type="button" id="in" aria-label="Zoom in"><svg viewBox="0 0 32 32"><path d="M16 6v20M6 16h20"/></svg></button>
   <button type="button" id="out" aria-label="Zoom out"><svg viewBox="0 0 32 32"><path d="M6 16h20"/></svg></button>
   <button type="button" id="turn" aria-label="Turn the world"><svg viewBox="0 0 32 32"><path d="M26 16a10 10 0 1 1-3.5-7.6"/><path d="M24 3v6.5h-6.5"/></svg></button>
+  <button type="button" id="peel" aria-label="See under the ground" aria-expanded="false" aria-controls="layers"><svg viewBox="0 0 32 32"><path d="M16 4l12 6.500-12 6.500L4 10.500z"/><path d="M4 16.500L16 23l12-6.500M4 22.500L16 29l12-6.500"/></svg></button>
 </div>
 
-<div id="layers" class="panel" role="group" aria-label="Layers">
+<div id="layers" class="panel" role="group" aria-label="Layers" hidden>
   <button type="button" id="up" aria-label="Show a layer more"><svg viewBox="0 0 32 32"><path d="M7 20l9-9 9 9"/></svg></button>
   <div id="gauge" role="slider" tabindex="0" aria-label="Layers shown" aria-orientation="vertical" aria-valuemin="1"></div>
   <button type="button" id="down" aria-label="Show a layer less"><svg viewBox="0 0 32 32"><path d="M7 12l9 9 9-9"/></svg></button>
 </div>
 
+<div id="mine" class="panel" role="group" aria-label="My things">
+  <button type="button" id="book" aria-label="My creatures"><svg viewBox="0 0 32 32" class="fill"><ellipse cx="16" cy="21.500" rx="7" ry="5.800"/><ellipse cx="6.500" cy="14.500" rx="2.900" ry="3.800"/><ellipse cx="12.300" cy="8.800" rx="2.900" ry="4"/><ellipse cx="19.700" cy="8.800" rx="2.900" ry="4"/><ellipse cx="25.500" cy="14.500" rx="2.900" ry="3.800"/></svg></button>
+  <button type="button" id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M5 12.500v7h5l7 6v-19l-7 6z"/><path class="on" d="M22 11.500c2.500 2.500 2.500 6.500 0 9M25.500 8c4.500 4.500 4.500 11.500 0 16"/><path class="off" d="M22.500 12.500l7 7M29.500 12.500l-7 7"/></svg></button>
+  <button type="button" id="home" aria-label="All worlds"><svg viewBox="0 0 32 32"><path d="M4 16L16 5l12 11"/><path d="M8 14v12h16V14"/></svg></button>
+</div>
+
 <div id="tray" class="panel" role="group" aria-label="Blocks and shovel">
+  <div id="tabs" role="group" aria-label="Kinds of thing">
+    <button type="button" aria-label="Blocks"><img alt="" draggable="false"></button>
+    <button type="button" aria-label="House things"><img alt="" draggable="false"></button>
+    <button type="button" aria-label="Treasures I found" hidden><img alt="" draggable="false"></button>
+  </div>
   <button type="button" id="dig" aria-label="Dig"><svg viewBox="0 0 48 48" class="art">
     <g transform="rotate(40 24 24)">
       <rect x="21" y="9" width="6" height="22" rx="2" fill="#c98645"/>
@@ -32,6 +44,21 @@
       <path d="M24 27h11v9c0 6-6 10-11 12z" fill="#75899f"/>
     </g></svg></button>
   <div id="blocks"></div>
+</div>
+
+<button type="button" id="reveal"><span id="stars" class="stars"></span></button>
+
+<div id="shelf" role="dialog" aria-label="My creatures">
+  <div class="sheet">
+    <button type="button" id="shut" aria-label="Back to the world"><svg viewBox="0 0 32 32"><path d="M8 8l16 16M24 8L8 24"/></svg></button>
+    <div id="pages"></div>
+  </div>
+</div>
+
+<div id="picker" role="group" aria-label="Choose a world">
+  <button type="button" aria-label="Star world"><img alt="" draggable="false"><svg viewBox="0 0 64 64"><path d="M32 9l6.6 14.6 15.9 1.7-11.900 10.600 3.400 15.600L32 43.500 18 51.500l3.400-15.600L9.500 25.300l15.900-1.700z" fill="#ffcb2e"/></svg></button>
+  <button type="button" aria-label="Heart world"><img alt="" draggable="false"><svg viewBox="0 0 64 64"><path d="M32 53C8 37 8 13 22 13c5 0 8 3 10 7 2-4 5-7 10-7 14 0 14 24-10 40z" fill="#f0504a"/></svg></button>
+  <button type="button" aria-label="Moon world"><img alt="" draggable="false"><svg viewBox="0 0 64 64"><path d="M40 9a24 24 0 1 0 14 34A20 20 0 0 1 40 9z" fill="#3c9be8"/></svg></button>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body>

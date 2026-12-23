@@ -1,16 +1,24 @@
 # Progress
 
-## Now: milestone 1, awaiting the creator's sign-off
-Meadow you can pan, zoom, turn, place and dig blocks in, and peel back by layer. Touch, mouse and keyboard.
+## Done: milestone 1
+Signed off after three children played it and understood it, except the layer stack (now behind a button).
 
-Not yet verified: frame rate and feel on a real iPad, and with a real child.
+## Now: milestone 2, awaiting the creator's sign-off
+- Eggs and chests to dig up and tap open, with 1-3 stars, sparkles above buried finds, and "getting warmer" notes
+- 12 creatures that hatch, wander, and can be kept in a book or let out
+- House pieces: roof, door, window, fence, lamp, flowers, table, chair, bed. 8 more extras from chests
+- Three saved worlds, sound with a mute button
 
-## Next, once signed off (proposed order)
-1. Buried treasure, sound, and saving on the device
-2. Egg, creature companion
-3. Day and night, avatar figurine
-4. The other three worlds
+Not yet verified: frame rate, sound and saving on a real iPad.
+
+## Ideas for next (not built)
+- Start a new world, without a small child being able to wipe a sibling's by accident
+- Surprise worlds: random landscapes, then Ocean Floor, Volcano Island and Snow Mountains
+- Surprise buildings: ready-made cottages and ruins to find or place, then decorate
+- Undo
+- Creatures that use what is built: sleep in beds, sit on chairs. Day and night
+- Avatar figurine
 
 ## Known gaps
-- Reloading resets the world.
-- No undo.
+- Saves live in one browser on one device. Clearing its data, or iPadOS tidying up, can lose them.
+- Roofs have no corner piece.

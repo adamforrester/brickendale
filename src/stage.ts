@@ -1,15 +1,20 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { BLOCKS } from './blocks'
-import type { Cell, World } from './world'
+import { BLOCKS, id, isCube } from './blocks'
+import { CREATURES } from './creatures'
+import type { Herd } from './herd'
+import { creatureGeometry, SHAPES } from './models'
+import type { Reveal } from './reveal'
+import { OPEN, type Cell, type World } from './world'
 
 const TILT = Math.atan(1 / Math.SQRT2) // true isometric
 const MAX_PPU = 120
-const CRUMBS = 60
+const CRUMBS = 90
 
 interface Anim { kind: 'pop' | 'shake'; start: number }
-interface Crumb { p: THREE.Vector3; v: THREE.Vector3; start: number; size: number }
+interface Crumb { p: THREE.Vector3; v: THREE.Vector3; start: number; size: number; block: number; fall: number; life: number }
+interface Slot { mesh: THREE.InstancedMesh; slot: number; turn: number; lift: number }
 
 /** Lambert material whose colours and patterns are drawn per block in the shader, so they stay crisp at any zoom. */
 function blockMaterial() {
@@ -62,6 +67,14 @@ function blockMaterial() {
             float row = floor(uv.y * 4.0);
             float m = max(line(uv.y * 4.0, 0.06), line(uv.x * 2.0 + 0.5 * mod(row, 2.0), 0.035));
             c = mix(c, vec3(0.90, 0.72, 0.62), m * 0.75);
+          } else if (kind == 7) {
+            vec2 q = uv - 0.5;
+            float facet = step(abs(q.x), abs(q.y)) * 0.12 + step(0.0, q.x + q.y) * 0.10;
+            c = max(abs(q.x), abs(q.y)) < 0.33 ? mix(c, vec3(1.0), 0.12 + facet * 2.0) : c * (0.88 + facet);
+          } else if (kind == 8) {
+            float t = cap ? (uv.x + uv.y) * 0.5 : uv.y;
+            float band = floor(clamp(t, 0.0, 0.999) * 6.0) / 6.0;
+            c = pow(0.62 + 0.38 * cos(6.283 * (band + vec3(0.0, 0.67, 0.33))), vec3(1.6));
           }
           diffuseColor.rgb = c * (0.985 + 0.03 * seed);
         }`)
@@ -102,6 +115,34 @@ function rgb(hex: number) {
   return c
 }
 
+/** One instanced mesh per furniture shape, made when first needed and grown as a child builds. */
+class Furniture {
+  private meshes = new Map<string, THREE.InstancedMesh>()
+  constructor(private scene: THREE.Scene, private material: THREE.Material) {}
+  begin() { for (const mesh of this.meshes.values()) mesh.count = 0 }
+  add(shape: string, matrix: THREE.Matrix4) {
+    let mesh = this.meshes.get(shape)
+    if (!mesh || mesh.count === mesh.instanceMatrix.count) {
+      const next = new THREE.InstancedMesh(mesh?.geometry ?? SHAPES[shape](), this.material, mesh ? mesh.count * 2 : 64)
+      next.castShadow = next.receiveShadow = true
+      next.frustumCulled = false
+      next.count = 0
+      if (mesh) {
+        next.instanceMatrix.array.set(mesh.instanceMatrix.array)
+        next.count = mesh.count
+        this.scene.remove(mesh)
+        mesh.dispose()
+      }
+      this.scene.add(next)
+      this.meshes.set(shape, mesh = next)
+    }
+    mesh.setMatrixAt(mesh.count, matrix)
+    return mesh.count++
+  }
+  get(shape: string) { return this.meshes.get(shape)! }
+  finish() { for (const mesh of this.meshes.values()) mesh.instanceMatrix.needsUpdate = true }
+}
+
 function frameGeometry() {
   const s = 1.04, t = 0.07, parts: THREE.BufferGeometry[] = []
   for (const a of [-s / 2, s / 2]) for (const b of [-s / 2, s / 2]) {
@@ -122,6 +163,11 @@ export class Stage {
   private frame = new THREE.Group()
   private box: THREE.BufferGeometry
   private material = blockMaterial()
+  private paint = new THREE.MeshLambertMaterial({ vertexColors: true })
+  private furniture = new Furniture(this.scene, this.paint)
+  private critters: { body: THREE.Mesh; shade: THREE.Mesh }[] = []
+  reveal: Reveal | null = null
+  detail = 2 // most device pixels per CSS pixel
 
   private target: THREE.Vector3
   private glide: THREE.Vector3 | null = null
@@ -132,14 +178,14 @@ export class Stage {
   private width = 1
   private height = 1
 
-  private slots = new Map<number, number>()
+  private slots = new Map<number, Slot>()
   private anims = new Map<number, Anim>()
   private crumbs: Crumb[] = []
   private queued = false
   private last = 0
   private calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-  constructor(private canvas: HTMLCanvasElement, private world: World) {
+  constructor(private canvas: HTMLCanvasElement, private world: World, private herd: Herd) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.autoUpdate = false // redrawn only when blocks or the light move
@@ -165,6 +211,16 @@ export class Stage {
     table.receiveShadow = true
     this.scene.add(table)
 
+    const disc = new THREE.CircleGeometry(0.3, 20).rotateX(-Math.PI / 2)
+    const dim = new THREE.MeshBasicMaterial({ color: 0x2a3a10, transparent: true, opacity: 0.22, depthWrite: false })
+    for (const def of CREATURES) {
+      const body = new THREE.Mesh(creatureGeometry(def.name), this.paint), shade = new THREE.Mesh(disc, dim)
+      body.receiveShadow = true
+      body.visible = shade.visible = false
+      this.scene.add(body, shade)
+      this.critters.push({ body, shade })
+    }
+
     const frame = frameGeometry()
     const solid = new THREE.Mesh(frame, new THREE.MeshBasicMaterial({ color: 0xffffff }))
     const behind = new THREE.Mesh(frame, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthTest: false }))
@@ -175,36 +231,84 @@ export class Stage {
     canvas.addEventListener('webglcontextrestored', () => this.invalidate())
   }
 
-  /** Draws each block's picture for the tray, using the real block so the two always match. */
-  icons(size = 144) {
-    const scene = new THREE.Scene()
+  /** A lone block or furniture piece, standing on the origin. */
+  piece(block: number): THREE.Object3D {
+    const def = BLOCKS[block - 1]
+    if (def.shape) return new THREE.Mesh(SHAPES[def.shape === 'fence' ? 'fencePicture' : def.shape](), this.paint)
     const mesh = new BlockMesh(this.box, this.material, 1)
     mesh.count = 1
-    mesh.setMatrixAt(0, new THREE.Matrix4())
+    mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0.5, 0))
+    mesh.paint(0, block, 0.5)
+    mesh.upload()
+    return mesh
+  }
+  creature(kind: number): THREE.Object3D { return new THREE.Mesh(this.critters[kind].body.geometry, this.paint) }
+
+  /** Draws the pictures for the tray and the creature book from the real models, so they always match. */
+  icons(size = 144) {
+    const scene = new THREE.Scene()
     const sun = new THREE.DirectionalLight(0xfff3dc, 2.5)
     sun.position.set(-0.45, 1.5, 0.8)
-    scene.add(mesh, sun, new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75))
+    scene.add(sun, new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75))
     const camera = new THREE.OrthographicCamera(-0.86, 0.86, 0.86, -0.86, 0.1, 20)
-    camera.position.set(4, 4, 4)
-    camera.lookAt(0, 0, 0)
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(size, size, false)
-    const urls = BLOCKS.map((_, i) => {
-      mesh.paint(0, i + 1, 0.5)
-      mesh.upload()
+    const shoot = (thing: THREE.Object3D, eye: number[], zoom: number) => {
+      camera.position.set(eye[0], eye[1], eye[2])
+      camera.lookAt(0, 0.5, 0)
+      camera.zoom = zoom
+      camera.updateProjectionMatrix()
+      scene.add(thing)
       this.renderer.render(scene, camera)
+      scene.remove(thing)
       return this.canvas.toDataURL()
-    })
-    mesh.geometry.dispose()
-    mesh.dispose()
-    return urls
+    }
+    return {
+      blocks: BLOCKS.map((_, i) => shoot(this.piece(i + 1), [4, 4.5, 4], 1)),
+      creatures: CREATURES.map((_, i) => shoot(this.creature(i), [2.2, 2.2, 5], 1.35)),
+    }
+  }
+
+  /** A small picture of the world for the world picker. */
+  snapshot() {
+    const w = 360, h = 270, keep = { target: this.target.clone(), ppu: this.ppu, yaw: this.yaw, width: this.width, height: this.height, frame: this.frame.visible }
+    this.width = w; this.height = h; this.ppu = 9.4; this.yaw = Math.PI / 4
+    this.target.set(this.world.w / 2, 4, this.world.d / 2)
+    this.frame.visible = false
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(w, h, false)
+    this.render(false)
+    const flat = document.createElement('canvas')
+    flat.width = w; flat.height = h
+    const pen = flat.getContext('2d')!
+    pen.fillStyle = '#ffdc90'
+    pen.fillRect(0, 0, w, h)
+    pen.drawImage(this.canvas, 0, 0)
+    this.width = keep.width; this.height = keep.height; this.ppu = keep.ppu; this.yaw = keep.yaw
+    this.target.copy(keep.target)
+    this.frame.visible = keep.frame
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail))
+    this.renderer.setSize(this.width, this.height, false)
+    this.render(true)
+    return flat.toDataURL('image/jpeg', 0.8)
+  }
+
+  /** Back to the starting view, for opening a world. */
+  home() {
+    this.target.set(this.world.w / 2, 5, this.world.d / 2)
+    this.yaw = this.yawGoal = Math.PI / 4
+    this.glide = null
+    this.ppu = Math.max(30, this.fitAll())
+    this.anims.clear()
+    this.crumbs = []
+    this.setFrame(null)
   }
 
   resize() {
     const first = this.width === 1
     this.width = Math.max(1, this.canvas.clientWidth)
     this.height = Math.max(1, this.canvas.clientHeight)
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail))
     this.renderer.setSize(this.width, this.height, false)
     this.ppu = first ? Math.max(30, this.fitAll()) : this.clampZoom(this.ppu)
     this.invalidate()
@@ -218,17 +322,32 @@ export class Stage {
     const { world: w } = this
     const m = new THREE.Matrix4()
     this.slots.clear()
+    this.furniture.begin()
     let n = 0
     for (let y = 0; y <= w.cut; y++) for (let z = 0; z < w.d; z++) for (let x = 0; x < w.w; x++) {
-      const block = w.get(x, y, z)
-      if (!block) continue
+      if (!w.get(x, y, z)) continue
+      const block = w.shown(x, y, z), at = { x, y, z }, def = BLOCKS[block - 1]
+      if (def.shape) {
+        const meta = w.metaAt(at), turn = meta & 3
+        const shape = def.shape === 'door' && meta & OPEN ? 'doorOpen' : def.shape
+        const slot = this.furniture.add(shape, m.makeRotationY(turn * Math.PI / 2).setPosition(x + 0.5, y, z + 0.5))
+        this.slots.set(w.index(x, y, z), { mesh: this.furniture.get(shape), slot, turn, lift: 0 })
+        if (shape === 'fence') FENCE.forEach(([dx, dz], i) => {
+          const next = w.get(x + dx, y, z + dz)
+          if (next && (isCube(next) || ['fence', 'door'].includes(BLOCKS[next - 1].shape!))) {
+            this.furniture.add('fenceArm', m.makeRotationY(i * Math.PI / 2).setPosition(x + 0.5, y, z + 0.5))
+          }
+        })
+        continue
+      }
       if (this.buried(x, y, z)) continue
       this.blocks.setMatrixAt(n, m.makeTranslation(x + 0.5, y + 0.5, z + 0.5))
       this.blocks.paint(n, block, seedOf(x, y, z))
-      this.slots.set(w.index(x, y, z), n++)
+      this.slots.set(w.index(x, y, z), { mesh: this.blocks, slot: n++, turn: 0, lift: 0.5 })
     }
     this.blocks.count = n
     this.blocks.upload()
+    this.furniture.finish()
     this.renderer.shadowMap.needsUpdate = true
     this.invalidate()
   }
@@ -236,7 +355,10 @@ export class Stage {
   /** Diagonals count too: a block can peek through the gap between its neighbours' rounded edges. */
   private buried(x: number, y: number, z: number) {
     for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      if (y + dy >= 0 && !this.world.visible(x + dx, y + dy, z + dz)) return false
+      if (y + dy < 0) continue
+      const block = this.world.get(x + dx, y + dy, z + dz)
+      if (!block || y + dy > this.world.cut) return false
+      if (!isCube(block) && !isCube(this.world.shown(x + dx, y + dy, z + dz))) return false
     }
     return true
   }
@@ -247,22 +369,24 @@ export class Stage {
     this.invalidate()
   }
 
-  burst(c: Cell, block: number) {
-    if (this.calm.matches) return
-    const now = performance.now()
-    for (let i = 0; i < 9; i++) {
+  burst(c: Cell, block: number) { this.scatter(c, block, 9, 20, 600) }
+  /** Slow rising sparkles: "something is here". Shown even with reduced motion, but still. */
+  twinkle(c: Cell) { this.scatter(c, id('Yellow'), 5, -0.6, 1500) }
+
+  private scatter(c: Cell, block: number, count: number, fall: number, life: number) {
+    const slow = fall < 0, calm = this.calm.matches
+    if (calm && !slow) return
+    for (let i = 0; i < count; i++) {
+      const r = () => Math.random() - 0.5
       this.crumbs.push({
-        p: new THREE.Vector3(c.x + 0.2 + Math.random() * 0.6, c.y + 0.3 + Math.random() * 0.6, c.z + 0.2 + Math.random() * 0.6),
-        v: new THREE.Vector3((Math.random() - 0.5) * 5, 3 + Math.random() * 4, (Math.random() - 0.5) * 5),
-        start: now, size: 0.14 + Math.random() * 0.14,
+        p: new THREE.Vector3(c.x + 0.5 + r() * 0.8, c.y + (slow ? 0.15 : 0.6) + r() * 0.5, c.z + 0.5 + r() * 0.8),
+        v: calm ? new THREE.Vector3() : slow ? new THREE.Vector3(r() * 0.3, 0.5 + Math.random() * 0.7, r() * 0.3) : new THREE.Vector3(r() * 5, 3 + Math.random() * 4, r() * 5),
+        start: performance.now(), size: (slow ? 0.09 : 0.14) + Math.random() * 0.12, block, fall: calm ? 0 : fall, life,
       })
     }
-    // Repaint every crumb slot when the list shifts, so colours follow their crumbs.
-    this.crumbBlocks.push(...Array<number>(9).fill(block))
-    while (this.crumbs.length > CRUMBS) { this.crumbs.shift(); this.crumbBlocks.shift() }
+    this.crumbs = this.crumbs.slice(-CRUMBS)
     this.invalidate()
   }
-  private crumbBlocks: number[] = []
 
   setFrame(c: Cell | null) {
     this.frame.visible = !!c
@@ -334,7 +458,7 @@ export class Stage {
   get quarter() { return ((Math.round((this.yawGoal - Math.PI / 4) / (Math.PI / 2)) % 4) + 4) % 4 }
 
   /** Glides so a cell is comfortably in view, if it isn't already. */
-  reveal(c: Cell) {
+  bringIntoView(c: Cell) {
     const s = this.project({ x: c.x + 0.5, y: c.y + 0.5, z: c.z + 0.5 })
     const mx = Math.min(140, this.width * 0.25), my = Math.min(170, this.height * 0.3)
     if (s.x > mx && s.x < this.width - mx && s.y > my && s.y < this.height - my) return
@@ -377,45 +501,76 @@ export class Stage {
     }
 
     const m = new THREE.Matrix4(), scale = new THREE.Vector3(), pos = new THREE.Vector3(), still = new THREE.Quaternion()
+    const spin = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
     for (const [index, anim] of this.anims) {
-      const slot = this.slots.get(index)
+      const s = this.slots.get(index)
       const k = (now - anim.start) / 320
-      if (slot === undefined || k >= 1) this.anims.delete(index)
-      if (slot === undefined) continue
+      if (!s || k >= 1) this.anims.delete(index)
+      if (!s) continue
       const { w, d } = this.world
-      pos.set(index % w + 0.5, Math.floor(index / (w * d)) + 0.5, Math.floor(index / w) % d + 0.5)
+      pos.set(index % w + 0.5, Math.floor(index / (w * d)) + s.lift, Math.floor(index / w) % d + 0.5)
       scale.set(1, 1, 1)
       if (k < 1 && anim.kind === 'pop') {
-        const s = 1 - Math.exp(-k * 6) * Math.cos(k * 11) * 0.55
-        scale.set(2 - s, s, 2 - s).multiplyScalar(Math.min(1, 0.55 + k * 2))
-        pos.y -= (1 - scale.y) / 2
+        const q = 1 - Math.exp(-k * 6) * Math.cos(k * 11) * 0.55
+        scale.set(2 - q, q, 2 - q).multiplyScalar(Math.min(1, 0.55 + k * 2))
+        pos.y -= (1 - scale.y) * s.lift
       } else if (k < 1) pos.addScaledVector(this.right(), Math.sin(k * 22) * 0.09 * (1 - k))
-      this.blocks.setMatrixAt(slot, m.compose(pos, still, scale))
-      this.blocks.instanceMatrix.needsUpdate = true
+      s.mesh.setMatrixAt(s.slot, m.compose(pos, spin.setFromAxisAngle(up, s.turn * Math.PI / 2), scale))
+      s.mesh.instanceMatrix.needsUpdate = true
       this.renderer.shadowMap.needsUpdate = true
       busy = true
     }
 
-    while (this.crumbs.length && now - this.crumbs[0].start > 600) { this.crumbs.shift(); this.crumbBlocks.shift() }
+    this.crumbs = this.crumbs.filter((c) => now - c.start < c.life)
     this.crumbs.forEach((c, i) => {
-      c.v.y -= 20 * dt
+      c.v.y -= c.fall * dt
       c.p.addScaledVector(c.v, dt)
-      scale.setScalar(c.size * Math.max(0.01, 1 - (now - c.start) / 600))
+      const k = (now - c.start) / c.life
+      scale.setScalar(c.size * Math.max(0.01, c.life > 1000 ? Math.sin(k * Math.PI) : 1 - k))
       this.crumbMesh.setMatrixAt(i, m.compose(c.p, still, scale))
-      this.crumbMesh.paint(i, this.crumbBlocks[i], 0.5)
+      this.crumbMesh.paint(i, c.block, 0.5)
     })
     this.crumbMesh.count = this.crumbs.length
     if (this.crumbs.length) { this.crumbMesh.upload(); busy = true }
 
+    if (this.herd.tick(now)) busy = true
+    this.poseHerd(now)
+    this.render(true)
+    if (busy || this.reveal) this.invalidate()
+  }
+
+  private poseHerd(now: number) {
+    for (const { body, shade } of this.critters) body.visible = shade.visible = false
+    for (const c of this.herd.all) {
+      if (c.at.y > this.world.cut + 1) continue
+      const { body, shade } = this.critters[c.kind], p = this.herd.where(c, now)
+      const k = c.length ? Math.min(1, Math.max(0, (now - c.start) / c.length)) : 0
+      const stretch = this.calm.matches ? 0 : Math.sin(k * Math.PI) * 0.12
+      body.visible = shade.visible = true
+      body.position.set(p.x, p.y, p.z)
+      body.rotation.y = c.facing
+      body.scale.set(1.1 - stretch / 2, 1.1 + stretch, 1.1 - stretch / 2)
+      shade.position.set(p.x, Math.min(p.y, k < 0.5 ? c.from.y : c.at.y) + 0.02, p.z)
+    }
+  }
+
+  private render(withReveal: boolean) {
     this.place(this.camera, this.yaw)
     // The light stays over the player's left shoulder, as if turning a toy on a table.
     this.sun.position.set(-0.75, 1.5, 0.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(32).add(this.sun.target.position)
     if (this.yaw !== this.shadowYaw) this.renderer.shadowMap.needsUpdate = true
     this.shadowYaw = this.yaw
     this.renderer.render(this.scene, this.camera)
-    if (busy) this.invalidate()
+    if (!withReveal || !this.reveal) return
+    this.reveal.update(this.width / this.height)
+    this.renderer.autoClear = false
+    this.renderer.clearDepth()
+    this.renderer.render(this.reveal.scene, this.reveal.camera)
+    this.renderer.autoClear = true
   }
 }
+
+const FENCE = [[0, 1], [1, 0], [0, -1], [-1, 0]]
 
 function seedOf(x: number, y: number, z: number) {
   const s = Math.sin(x * 12.9898 + y * 37.719 + z * 78.233) * 43758.5453
