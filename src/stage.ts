@@ -9,6 +9,7 @@ import { SHAPES } from './models'
 import { clothing, creatureIn, personIn, type Pose } from './people'
 import type { Reveal } from './reveal'
 import type { Room } from './rooms'
+import { swingAngle, bounce } from './toys'
 import { TRINKETS } from './trinkets'
 import { PERSON, RARE, RARE_FROM, type Look } from './wear'
 import { OPEN, type Bit, type Cell, type World } from './world'
@@ -20,7 +21,7 @@ const CRUMBS = 90
 interface Anim { kind: 'pop' | 'shake'; start: number }
 const GLOWS: Record<string, [number, number]> = { lamp: [0.74, 2.6], star: [0.64, 2.8], window: [0.5, 1.5], magic: [0.7, 1.3] }
 interface Crumb { p: THREE.Vector3; v: THREE.Vector3; start: number; size: number; block: number; fall: number; life: number }
-interface Slot { mesh: THREE.InstancedMesh; slot: number; turn: number; lift: number }
+interface Slot { shape: string | null /* null is a plain block */; slot: number; turn: number; lift: number }
 
 /** Lambert material whose colours and patterns are drawn per block in the shader, so they stay crisp at any zoom. */
 function blockMaterial() {
@@ -131,6 +132,9 @@ const model = (shape: string) => {
   return look === undefined ? SHAPES[shape]() : TRINKETS[LITTLE[k].name](look)
 }
 
+/** How a piece looks on its own, for a button: a lone post doesn't look like a fence, and a toy needs its moving part. */
+const picture = (shape: string) => shape === 'fence' ? SHAPES.fencePicture() : `${shape}Move` in SHAPES ? mergeGeometries([SHAPES[shape](), SHAPES[`${shape}Move`]()]) : SHAPES[shape]()
+
 /** One instanced mesh per furniture shape, made when first needed and grown as a child builds. */
 class Furniture {
   private meshes = new Map<string, THREE.InstancedMesh>()
@@ -203,6 +207,8 @@ export class Stage {
   private height = 1
 
   private slots = new Map<number, Slot>()
+  private parts = new Map<number, { shape: string; slot: number; at: Cell; turn: number }>() // the moving parts of toys
+  private moved = new Set<number>()
   private anims = new Map<number, Anim>()
   private crumbs: Crumb[] = []
   private queued = false
@@ -313,7 +319,7 @@ export class Stage {
   piece(block: number): THREE.Object3D {
     if (block >= RARE_FROM) return new THREE.Mesh(clothing(RARE[block - RARE_FROM].slot, RARE[block - RARE_FROM].n), this.paint)
     const def = BLOCKS[block - 1]
-    if (def.shape) return new THREE.Mesh(SHAPES[def.shape === 'fence' ? 'fencePicture' : def.shape](), this.paint)
+    if (def.shape) return new THREE.Mesh(picture(def.shape), this.paint)
     const mesh = new BlockMesh(this.box, this.material, 1)
     mesh.count = 1
     mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0.5, 0))
@@ -332,9 +338,9 @@ export class Stage {
     const camera = new THREE.OrthographicCamera(-0.86, 0.86, 0.86, -0.86, 0.1, 20)
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(size, size, false)
-    const shoot = (thing: THREE.Object3D, eye: number[], zoom: number) => {
-      camera.position.set(eye[0], eye[1], eye[2])
-      camera.lookAt(0, 0.5, 0)
+    const shoot = (thing: THREE.Object3D, eye: number[], zoom: number, middle = 0.5) => {
+      camera.position.set(eye[0], eye[1] + middle - 0.5, eye[2])
+      camera.lookAt(0, middle, 0)
       camera.zoom = zoom
       camera.updateProjectionMatrix()
       scene.add(thing)
@@ -343,12 +349,12 @@ export class Stage {
       return this.canvas.toDataURL()
     }
     return {
-      blocks: BLOCKS.map((_, i) => shoot(this.piece(i + 1), [4, 4.5, 4], 1)),
+      blocks: BLOCKS.map((_, i) => shoot(this.piece(i + 1), [4, 4.5, 4], TALL[BLOCKS[i].shape!] ?? 1, BLOCKS[i].shape! in TALL ? 0.7 : 0.5)),
       /** Pieces with a front, seen from each of the four sides. */
       turned: BLOCKS.map((def, i) => def.turns ? [0, 1, 2, 3].map((turn) => {
         const piece = this.piece(i + 1)
         piece.rotation.y = turn * Math.PI / 2
-        return shoot(piece, [4, 4.5, 4], 0.95)
+        return shoot(piece, [4, 4.5, 4], TALL[def.shape!] ?? 0.95, def.shape! in TALL ? 0.7 : 0.5)
       }) : []),
       creatures: CREATURES.map((_, i) => shoot(this.creature(i), [2.2, 2.2, 5], 1.35)),
       little: LITTLE.map((def, k) => {
@@ -408,6 +414,33 @@ export class Stage {
     this.render(true)
     return flat.toDataURL('image/jpeg', 0.8)
   }
+
+  /** A photograph of exactly what is on screen, without the buttons: a big one, and a little one for the album. */
+  photo([inner, outer]: string[]) {
+    const framed = this.frame.visible, { width: w, height: h } = this
+    this.frame.visible = false
+    this.renderer.setPixelRatio(1600 / Math.max(w, h))
+    this.renderer.setSize(w, h, false)
+    this.render(false)
+    const print = (long: number, quality: number) => {
+      const flat = document.createElement('canvas'), pen = flat.getContext('2d')!, k = long / Math.max(w, h)
+      flat.width = Math.round(w * k); flat.height = Math.round(h * k)
+      const light = pen.createRadialGradient(flat.width / 2, flat.height * 0.42, 0, flat.width / 2, flat.height * 0.42, long * 0.6)
+      light.addColorStop(0, inner); light.addColorStop(1, outer)
+      pen.fillStyle = light
+      pen.fillRect(0, 0, flat.width, flat.height)
+      pen.drawImage(this.canvas, 0, 0, flat.width, flat.height)
+      return flat.toDataURL('image/jpeg', quality)
+    }
+    const out = { full: print(1600, 0.88), small: print(260, 0.75) }
+    this.frame.visible = framed
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail))
+    this.renderer.setSize(w, h, false)
+    this.render(true)
+    return out
+  }
+  /** Which way somebody faces to look at the child. */
+  get towards() { return this.yaw }
 
   /** Back to the starting view, for opening a world, looking at wherever they built last. */
   home(at: Cell | null = null) {
@@ -490,6 +523,7 @@ export class Stage {
     const { world: w } = this
     const m = new THREE.Matrix4()
     this.slots.clear()
+    this.parts.clear()
     this.furniture.begin()
     let n = 0, lit = 0
     // A solid block is one that hides whatever is behind it. Worked out once, because buried() asks 26 times per block.
@@ -504,7 +538,8 @@ export class Stage {
         const meta = w.metaAt(at), turn = meta & 3
         const shape = def.shape === 'door' && meta & OPEN ? 'doorOpen' : def.shape
         const slot = this.furniture.add(shape, m.makeRotationY(turn * Math.PI / 2).setPosition(x + 0.5, y, z + 0.5))
-        this.slots.set(w.index(x, y, z), { mesh: this.furniture.get(shape), slot, turn, lift: 0 })
+        this.slots.set(w.index(x, y, z), { shape, slot, turn, lift: 0 })
+        if (def.toy && `${shape}Move` in SHAPES) this.parts.set(w.index(x, y, z), { shape: `${shape}Move`, slot: this.furniture.add(`${shape}Move`, m), at, turn })
         const glow = GLOWS[def.shape]
         if (glow && lit < 400) this.glow.setMatrixAt(lit++, m.makeScale(glow[1], glow[1], glow[1]).setPosition(x + 0.5, y + glow[0], z + 0.5))
         if (shape === 'fence') FENCE.forEach(([dx, dz], i) => {
@@ -518,7 +553,7 @@ export class Stage {
       if (this.buried(x, y, z)) continue
       this.blocks.setMatrixAt(n, m.makeTranslation(x + 0.5, y + 0.5, z + 0.5))
       this.blocks.paint(n, block, seedOf(x, y, z))
-      this.slots.set(w.index(x, y, z), { mesh: this.blocks, slot: n++, turn: 0, lift: 0.5 })
+      this.slots.set(w.index(x, y, z), { shape: null, slot: n++, turn: 0, lift: 0.5 })
     }
     for (const b of w.bits) {
       const { name, sort } = LITTLE[b.k], p = place(w, b)
@@ -528,6 +563,7 @@ export class Stage {
     }
     this.blocks.count = n
     this.blocks.upload()
+    this.moved = new Set(this.parts.keys()) // so any toy in motion is drawn where it should be
     this.furniture.finish()
     this.glow.count = lit
     this.glow.instanceMatrix.needsUpdate = true
@@ -724,9 +760,10 @@ export class Stage {
         scale.set(2 - q, q, 2 - q).multiplyScalar(Math.min(1, 0.55 + k * 2))
         pos.y -= (1 - scale.y) * s.lift
       } else if (k < 1) pos.addScaledVector(this.right(), Math.sin(k * 22) * 0.09 * (1 - k))
-      s.mesh.setMatrixAt(s.slot, m.compose(pos, spin.setFromAxisAngle(up, s.turn * Math.PI / 2), scale))
-      s.mesh.instanceMatrix.addUpdateRange(s.slot * 16, 16)
-      s.mesh.instanceMatrix.needsUpdate = true
+      const mesh = s.shape ? this.furniture.get(s.shape) : this.blocks
+      mesh.setMatrixAt(s.slot, m.compose(pos, spin.setFromAxisAngle(up, s.turn * Math.PI / 2), scale))
+      mesh.instanceMatrix.addUpdateRange(s.slot * 16, 16)
+      mesh.instanceMatrix.needsUpdate = true
       this.renderer.shadowMap.needsUpdate = true
       busy = true
     }
@@ -744,15 +781,40 @@ export class Stage {
     if (this.crumbs.length) { this.crumbMesh.upload(); busy = true }
 
     if (this.herd.tick(now)) busy = true
+    this.moveToys(now)
     this.poseHerd(now)
     this.render(true)
     if (busy || this.reveal) this.invalidate()
   }
 
+  /** Moves the swinging, stretching and spinning parts. Their shadows stay still, which nobody notices and saves a lot of drawing. */
+  private moveToys(now: number) {
+    const { playing } = this.herd, m = new THREE.Matrix4(), part = new THREE.Matrix4()
+    for (const i of new Set([...this.moved, ...playing.keys()])) {
+      const p = this.parts.get(i), going = playing.get(i)
+      if (!going) this.moved.delete(i)
+      else this.moved.add(i)
+      if (!p) continue
+      m.makeRotationY(p.turn * Math.PI / 2).setPosition(p.at.x + 0.5, p.at.y, p.at.z + 0.5)
+      if (going && !this.calm.matches) {
+        const t = now - going.start, left = going.until - now
+        if (going.shape === 'swing') m.multiply(part.makeTranslation(0, 1.4, 0)).multiply(part.makeRotationX(-swingAngle(this.world, p.at, t, left))).multiply(part.makeTranslation(0, -1.4, 0))
+        else if (going.shape === 'trampoline') m.multiply(part.makeTranslation(0, -0.13 * Math.max(0, 1 - bounce(this.world, p.at, t, left) * 5) * Math.min(1, Math.max(0, left / 900)), 0))
+        else m.multiply(part.makeTranslation(0, 0, 0.04)).multiply(part.makeRotationY(t / 420)).multiply(part.makeTranslation(0, 0, -0.04))
+      }
+      const mesh = this.furniture.get(p.shape)
+      mesh.setMatrixAt(p.slot, m)
+      mesh.instanceMatrix.needsUpdate = true
+    }
+  }
+
   private pose(c: Critter): Pose {
+    if (c.ride) return c.ride.shape === 'trampoline' ? 'stand' : 'sit'
     const seat = c.held || c.length ? null : this.herd.seat(c)
     return c.asleep ? (seat === 'bed' ? 'lie' : 'doze') : seat === 'chair' ? 'sit' : 'stand'
   }
+  /** Puts everybody in place without waiting for the next frame. */
+  poseNow() { this.poseHerd(performance.now()) }
   private poseHerd(now: number) {
     for (const { body, shade } of this.critters.values()) body.visible = shade.visible = false
     for (const c of this.herd.all) {
@@ -763,9 +825,10 @@ export class Stage {
       const k = c.length ? Math.min(1, Math.max(0, (now - c.start) / c.length)) : 0
       const stretch = this.calm.matches ? 0 : c.held ? 0.08 : Math.sin(k * Math.PI) * 0.12
       body.visible = true
-      shade.visible = pose === 'stand' || pose === 'doze'
+      shade.visible = !c.ride && (pose === 'stand' || pose === 'doze')
       body.position.set(p.x, p.y, p.z)
-      body.rotation.y = c.facing
+      const { lean, spin } = this.herd.sway(c, now)
+      body.rotation.set(lean, c.facing + spin, 0, 'YXZ')
       const snug = c.asleep && c.kind < PERSON ? 0.12 : 0, size = c.kind < PERSON ? 1.1 : 1.04
       body.scale.set(size - stretch / 2 + snug / 2, size + stretch - snug, size - stretch / 2)
       shade.scale.setScalar(c.held ? 1.6 : 1) // shows where they would land
@@ -808,6 +871,8 @@ export class Stage {
   }
 }
 
+/** Pieces that stand taller than a block, and how far to zoom their pictures. */
+const TALL: Record<string, number> = { swing: 0.78, slide: 0.88, musicbox: 0.95 }
 const FENCE = [[0, 1], [1, 0], [0, -1], [-1, 0]]
 
 function seedOf(x: number, y: number, z: number) {

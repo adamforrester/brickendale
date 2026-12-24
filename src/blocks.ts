@@ -7,12 +7,13 @@ export interface BlockDef {
   body: number
   pattern: number
   shape?: string // a model from models.ts instead of a cube
-  tab?: 'house' | 'treasure' // which tray tab; plain blocks have none
+  tab?: 'house' | 'toys' | 'treasure' // which tray tab; plain blocks have none
   stars?: 1 | 2 | 3 // treasure only: common, rare, very rare
   turns?: boolean // has a front
   inWall?: boolean // belongs in a wall, and lines up with it
   soft?: boolean // creatures can walk through it
   hidden?: boolean // never in the tray
+  toy?: boolean // does something when tapped, whatever tool is in hand
   first?: boolean // leads its tray tab
 }
 
@@ -73,6 +74,10 @@ export const BLOCKS: BlockDef[] = [
   model('Cooker', 'cooker', 0xfffaf0, { turns: true }),
   model('Bath', 'bath', 0xffffff, { turns: true }),
   model('Toilet', 'toilet', 0xffffff, { turns: true }),
+  model('Trampoline', 'trampoline', 0x3c9be8, { tab: 'toys', toy: true }),
+  model('Slide', 'slide', 0xf0504a, { tab: 'toys', toy: true, turns: true }),
+  model('Swing', 'swing', 0xffcb2e, { tab: 'toys', toy: true, turns: true }),
+  model('Music box', 'musicbox', 0xb784f0, { tab: 'toys', toy: true, turns: true }),
 ]
 
 export const id = (name: string) => BLOCKS.findIndex((b) => b.name === name) + 1

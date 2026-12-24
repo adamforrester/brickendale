@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Brickendale</title>
-<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Build houses with doors, roofs and furniture in an isometric 3D meadow, dig up eggs and treasure chests, and hatch creatures that roam the world and fill a collection book. Make little people with skin, hair, clothes and hats, dress up the creatures, and pick them up to sit on chairs or nap in beds. Tap a door to go inside the house and decorate it with little things. Creatures sleep in beds at night. Random meadow, snow, volcano and ocean worlds, saved on the device. Icon-only controls, no reading, chat or accounts.">
+<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Build houses with doors, roofs and furniture in an isometric 3D meadow, dig up eggs and treasure chests, and hatch creatures that roam the world and fill a collection book. Make and dress up little people and creatures, and pick them up. Tap a door to go inside the house and decorate it with little things. Swings, slides, trampolines and a music box bring friends over to play, and a camera keeps pictures in an album. Random meadow, snow, volcano and ocean worlds, saved on the device. Icon-only controls, no reading, chat or accounts.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffd27a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -31,6 +31,7 @@
 <div id="mine" class="panel" role="group" aria-label="My things">
   <button type="button" id="book" aria-label="My creatures"><svg viewBox="0 0 32 32" class="fill"><ellipse cx="16" cy="21.500" rx="7" ry="5.800"/><ellipse cx="6.500" cy="14.500" rx="2.900" ry="3.800"/><ellipse cx="12.300" cy="8.800" rx="2.900" ry="4"/><ellipse cx="19.700" cy="8.800" rx="2.900" ry="4"/><ellipse cx="25.500" cy="14.500" rx="2.900" ry="3.800"/></svg></button>
   <button type="button" id="folk" aria-label="My people"><svg viewBox="0 0 32 32" class="fill"><circle cx="16" cy="9.500" r="6.500"/><path d="M4.500 28c0-7 5-10.500 11.500-10.500S27.500 21 27.500 28c0 1.500-1 2-2 2h-19c-1 0-2-.5-2-2z"/></svg></button>
+  <button type="button" id="snap" aria-label="Take a picture"><svg viewBox="0 0 32 32" class="fill"><path d="M6 9.500h4.500L13 6h6l2.500 3.500H26a3 3 0 0 1 3 3V23a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V12.500a3 3 0 0 1 3-3z"/><circle cx="16" cy="17" r="5.800" fill="#fff6e2"/><circle cx="16" cy="17" r="3"/></svg></button>
   <button type="button" id="sky" aria-label="Night" aria-pressed="false"><svg viewBox="0 0 32 32" class="fill"><path class="on" d="M20 4a12.500 12.500 0 1 0 8 17A11 11 0 0 1 20 4z"/><g class="off"><circle cx="16" cy="16" r="6.500"/><path d="M16 3v3.500M16 25.500V29M3 16h3.500M25.500 16H29M6.800 6.800l2.500 2.500M22.700 22.700l2.500 2.500M25.200 6.800l-2.500 2.500M9.300 22.700l-2.500 2.500" fill="none" stroke="currentColor" stroke-width="3.500"/></g></svg></button>
   <button type="button" id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M5 12.500v7h5l7 6v-19l-7 6z"/><path class="on" d="M22 11.500c2.500 2.500 2.500 6.500 0 9M25.500 8c4.500 4.500 4.500 11.500 0 16"/><path class="off" d="M22.500 12.500l7 7M29.500 12.500l-7 7"/></svg></button>
   <button type="button" id="home" aria-label="All worlds"><svg viewBox="0 0 32 32"><path d="M4 16L16 5l12 11"/><path d="M8 14v12h16V14"/></svg></button>
@@ -40,6 +41,7 @@
   <div id="tabs" role="group" aria-label="Kinds of thing">
     <button type="button" aria-label="Blocks"><img alt="" draggable="false"></button>
     <button type="button" aria-label="House things"><img alt="" draggable="false"></button>
+    <button type="button" aria-label="Toys"><img alt="" draggable="false"></button>
     <button type="button" aria-label="Treasures I found" hidden><img alt="" draggable="false"></button>
     <button type="button" aria-label="Little things" hidden><img alt="" draggable="false"></button>
   </div>
@@ -79,6 +81,13 @@
   </div>
 </div>
 
+<div id="album" role="dialog" aria-label="My pictures">
+  <button type="button" id="unalbum" aria-label="Back"><svg viewBox="0 0 32 32"><path d="M20 7l-9 9 9 9"/></svg></button>
+  <button type="button" id="keep" aria-label="Save this picture to the device" hidden><svg viewBox="0 0 32 32"><g class="off"><path d="M16 4v14M10 13l6 6 6-6"/><path d="M4 19v8h24v-8"/></g><path class="on" d="M6 17l7 7L26 9"/></svg></button>
+  <img id="print" alt="The picture">
+  <div id="film" role="group" aria-label="All my pictures"></div>
+</div>
+
 <div id="picker" role="group" aria-label="Choose a world">
   <button type="button" aria-label="Star world"><img alt="" draggable="false"><svg viewBox="0 0 64 64"><path d="M32 9l6.6 14.6 15.9 1.7-11.900 10.600 3.400 15.600L32 43.500 18 51.500l3.400-15.600L9.500 25.300l15.900-1.700z" fill="#ffcb2e"/></svg></button>
   <button type="button" aria-label="Heart world"><img alt="" draggable="false"><svg viewBox="0 0 64 64"><path d="M32 53C8 37 8 13 22 13c5 0 8 3 10 7 2-4 5-7 10-7 14 0 14 24-10 40z" fill="#f0504a"/></svg></button>
@@ -88,6 +97,7 @@
   <div class="top">
     <button type="button" id="back" aria-label="Back"><svg viewBox="0 0 32 32"><path d="M20 7l-9 9 9 9"/></svg></button>
     <span id="whose"></span>
+    <button type="button" id="photos" aria-label="My pictures" hidden><svg viewBox="0 0 32 32"><rect x="3.500" y="6" width="25" height="20" rx="4"/><path d="M4 22l7.500-7 6 5.500 4-3.500L28 22"/><circle cx="21.500" cy="12" r="1"/></svg></button>
     <div id="fresh" role="group" aria-label="New world"></div>
   </div>
   <div id="kept" role="group" aria-label="Worlds I made"></div>

@@ -1,4 +1,5 @@
 import './style.css'
+import { blobOf, fullPhoto, keepPhoto, photosOf, saver, type Photo } from './album'
 import { BLOCKS, id, isCube, isTreasure, SURPRISE } from './blocks'
 import { raise, surpriseAt } from './buildings'
 import { CREATURES } from './creatures'
@@ -13,6 +14,7 @@ import { roomBehind, storey, type Room } from './rooms'
 import { keepSmall, openWorld, readChild, readWorld, SHELF, writeChild, writeWorld, type Child } from './save'
 import { play, sound, wake } from './sound'
 import { Stage } from './stage'
+import { BEAT, MUSIC, toyAt } from './toys'
 import { dug, hint, isNatural, open, stock, warmth, type Finds, type Prize } from './treasure'
 import { anyone, CROWD, PERSON, RARE, RARE_FROM, STYLES } from './wear'
 import { besides, OPEN, World, type Bit, type Cell, type Hit } from './world'
@@ -44,7 +46,7 @@ let tool = 1 // a block id, DIG, or LITTLE_FROM + a little thing
 let spin = 0 // extra quarter turns, remembered from the last piece turned
 let latest: Cell | null = null // the piece just placed, which the turn button turns
 let cursor: { x: number; z: number } | null = null // keyboard only
-let screen: 'picker' | 'worlds' | 'world' | 'book' | 'maker' | 'reveal' = 'picker'
+let screen: 'picker' | 'worlds' | 'world' | 'book' | 'maker' | 'reveal' | 'album' = 'picker'
 
 const show = (next: typeof screen) => { screen = next; document.body.dataset.screen = next }
 
@@ -117,6 +119,8 @@ function showWorlds(whose: number) {
     b.addEventListener('click', () => { play.tap(); resume(id) })
   }
   $('#worlds').classList.toggle('empty', !kept.childElementCount)
+  $('#photos').hidden = true
+  void photosOf(whose).then((all) => { if (child === whose) $('#photos').hidden = !all.length })
   show('worlds')
 }
 $('#back').addEventListener('click', () => { play.tap(); showPicker() })
@@ -170,6 +174,7 @@ function arrive(friends: number[], wider = false) {
   stock(world, Math.random)
   log.clear()
   herd.all = []
+  herd.stopAll()
   holds.clear()
   setNight(false, true)
   // Open at the thing they built. A world that has just grown opens at its old heart.
@@ -190,7 +195,7 @@ function arrive(friends: number[], wider = false) {
   redraw()
   show('world')
 }
-function goHome() { play.tap(); if (room) goOut(true); saveNow(); showWorlds(child) }
+function goHome() { play.tap(); herd.stopAll(); if (room) goOut(true); saveNow(); showWorlds(child) }
 $('#home').addEventListener('click', goHome)
 
 // --- tools -----------------------------------------------------------------
@@ -198,9 +203,9 @@ $('#home').addEventListener('click', goHome)
 const tray = $('#blocks')
 const dig = $<HTMLButtonElement>('#dig')
 const tabs = $$<HTMLButtonElement>('#tabs button')
-const TABS = [undefined, 'house', 'treasure', 'little'] as const
+const TABS = [undefined, 'house', 'toys', 'treasure', 'little'] as const
 let tab: (typeof TABS)[number]
-;[icons.blocks[id('Brick') - 1], icons.blocks[id('Door') - 1], icons.blocks[id('Chest') - 1]].concat(icons.little[0]).forEach((src, i) => { tabs[i].querySelector('img')!.src = src })
+;[icons.blocks[id('Brick') - 1], icons.blocks[id('Door') - 1], icons.blocks[id('Slide') - 1], icons.blocks[id('Chest') - 1]].concat(icons.little[0]).forEach((src, i) => { tabs[i].querySelector('img')!.src = src })
 
 const tools = new Map<number, HTMLButtonElement>()
 const choices = (): number[] => tab === 'little' ? LITTLE.map((_, i) => LITTLE_FROM + i) : BLOCKS.flatMap((b, i) => (!b.hidden && !(room && b.first) && b.tab === tab && (tab !== 'treasure' || finds.items.includes(i + 1)) ? [i + 1] : []))
@@ -216,8 +221,8 @@ function drawTray() {
     tools.set(block, b)
   }
   tray.scrollLeft = 0
-  tabs[2].hidden = !finds.items.some((item) => item < RARE_FROM)
-  tabs[3].hidden = !room
+  tabs[3].hidden = !finds.items.some((item) => item < RARE_FROM)
+  tabs[4].hidden = !room
   tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i] === tab)))
 }
 tabs.forEach((b, i) => b.addEventListener('click', () => {
@@ -393,6 +398,7 @@ $('#undo').addEventListener('click', undo)
 function use(c: Cell, face: 'top' | 'side' | 'key') {
   const block = world.get(c.x, c.y, c.z)
   const def = block && BLOCKS[block - 1]
+  if (def && def.toy) { playWith(c); return true }
   if (!def || !def.turns) return false
   const meta = world.metaAt(c)
   if (def.shape === 'door' && face !== 'top') {
@@ -410,13 +416,27 @@ function use(c: Cell, face: 'top' | 'side' | 'key') {
   return true
 }
 
+/** Tapping a toy sets it going, and brings the nearest friend over to play. */
+function playWith(c: Cell) {
+  const shape = toyAt(world, c)!, now = performance.now()
+  if (shape === MUSIC) {
+    if (!herd.quiet(c)) herd.play(c, shape, now, play.music(BEAT))
+  } else {
+    play[shape === 'slide' ? 'whee' : shape === 'swing' ? 'creak' : 'boing']()
+    herd.play(c, shape, now)
+  }
+  stage.twinkle({ ...c, y: c.y + 0.6 })
+  stage.animate(c, 'pop')
+}
+herd.onQuiet = play.hush
+
 function redraw() { if (room) look(); stage.rebuild(); showLayers(); showSpin(); $('#undo').ariaDisabled = String(log.empty) }
 function changed() { redraw(); saveSoon() }
 
 /** The block under a finger. `through` looks past furniture, for papering the wall or floor behind it. */
 function hit(x: number, y: number, through = false) {
-  const ray = stage.ray(x, y)
-  return world.raycast(ray.origin, ray.direction, through)
+  const ray = stage.ray(x, y), near = world.raycast(ray.origin, ray.direction)
+  return through && near && !toyAt(world, near) ? world.raycast(ray.origin, ray.direction, true) : near
 }
 const beside = (h: Hit): Cell => ({ x: h.x + h.nx, y: h.y + h.ny, z: h.z + h.nz })
 
@@ -480,7 +500,7 @@ listen(canvas, stage, {
     const h = hit(x, y)
     if (!h) return
     const shape = BLOCKS[world.shown(h.x, h.y, h.z) - 1]?.shape
-    carryTo(finger, shape === 'chair' || shape === 'bed' ? { x: h.x, y: h.y + 1, z: h.z } : beside(h))
+    carryTo(finger, shape === 'chair' || shape === 'bed' || toyAt(world, h) ? { x: h.x, y: h.y + 1, z: h.z } : beside(h))
   },
   drop(finger) { if (moving.has(finger)) dropBit(finger); else letGo(finger) },
   tap(x, y, second) {
@@ -496,7 +516,7 @@ listen(canvas, stage, {
     if (isTreasure(world.get(h.x, h.y, h.z)) && world.exposed(h.x, h.y, h.z)) return openFind(h)
     if (tool === DIG || second) return digAt(h)
     if (tool >= LITTLE_FROM) {
-      if (BLOCKS[world.get(h.x, h.y, h.z) - 1].shape === 'door') return void use(h, 'side')
+      if (BLOCKS[world.get(h.x, h.y, h.z) - 1].shape === 'door' || toyAt(world, h)) return void use(h, 'side')
       return putBit(aim(tool - LITTLE_FROM, x, y, h), h)
     }
     if (use(h, h.ny ? 'top' : 'side')) return
@@ -716,7 +736,7 @@ curtain.addEventListener('click', () => {
   if (++o.knocks < 3) { stage.reveal.knock(); return }
 
   // Settle and save straight away, so a find can't be lost by closing the game here.
-  const prize = o.prize = open(o.kind, finds, Math.random)
+  const prize = o.prize = open(o.kind, finds, Math.random, theme)
   world.set(o.at.x, o.at.y, o.at.z, 0)
   world.setMeta(o.at, 0)
   stock(world, Math.random)
@@ -789,6 +809,13 @@ function openBook(which = reading) {
       stars.innerHTML = STAR.repeat(def.stars)
       b.append(stars)
       b.className = have ? '' : 'unknown'
+      if (def.home) { // where it lives
+        b.classList.add('native')
+        b.style.setProperty('--home', SKY[def.home])
+        const badge = document.createElement('i')
+        badge.style.backgroundImage = `url(${scenes[def.home]})`
+        b.append(badge)
+      }
       b.disabled = !have
       if (have) b.setAttribute('aria-pressed', out(kind))
       b.addEventListener('click', () => { play.chirp(def.voice); dressUp(kind) })
@@ -841,6 +868,78 @@ $('#ready').addEventListener('click', () => {
 })
 $('#tuck').addEventListener('click', () => { play.undo(); herd.remove(maker.kind); saveSoon(); closeMaker('book') })
 $('#unmake').addEventListener('click', () => { play.tap(); closeMaker('book') })
+
+// --- the camera and its album ----------------------------------------------------
+
+const BACKDROP: Record<Theme, string[]> = { meadow: ['#ffe2a0', '#ffd27a'], snow: ['#e6f3fb', '#b9d8ec'], volcano: ['#aee6e4', '#6cc7cf'], ocean: ['#7cc9ea', '#2f86bd'] }
+const print = $<HTMLImageElement>('#print'), film = $('#film')
+let photos: (Photo & { full?: string })[] = [], shown = 0, albumFrom: 'world' | 'worlds' = 'world'
+
+async function snap() {
+  if (screen !== 'world') return
+  play.snap()
+  herd.smile(stage.towards)
+  stage.poseNow()
+  const back = room ? (stage.night ? ['#343963', '#2b2f57'] : ['#c4e6ec', '#b9dfe6']) : stage.night ? ['#3b4a86', '#1d2450'] : BACKDROP[theme]
+  const { full, small } = stage.photo(back), whose = child
+  print.src = full
+  openAlbum('world', [{ id: -1, small, full }])
+  const id = await keepPhoto(whose, small, full), all = await photosOf(whose)
+  if (document.body.dataset.screen !== 'album' || child !== whose) return
+  if (id === null) return // this browser won't keep it, but it can still be saved to the device
+  photos = all.map((p) => (p.id === id ? { ...p, full } : p))
+  drawFilm()
+}
+function openAlbum(from: 'world' | 'worlds', list: typeof photos) {
+  albumFrom = from
+  photos = list
+  shown = 0
+  drawFilm()
+  $('#album').classList.toggle('new', from === 'world')
+  show('album')
+  $('#unalbum').focus({ preventScroll: true })
+  void saver().then((way) => { keep = way; $('#keep').hidden = !way })
+}
+function drawFilm() {
+  film.replaceChildren()
+  photos.forEach((p, i) => button(film, `Picture ${i + 1}`, p.small).addEventListener('click', () => { play.tap(); void turnTo(i) }))
+  film.hidden = photos.length < 2
+  void turnTo(shown)
+}
+async function turnTo(i: number) {
+  const p = photos[i]
+  if (!p) return
+  shown = i
+  ;[...film.children].forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)))
+  film.children[i]?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  $('#keep').classList.remove('done')
+  if (!p.full) print.src = p.small // until the big one arrives
+  const full = p.full ?? await fullPhoto(p.id)
+  if (full && photos[shown] === p) print.src = full
+}
+let keep: Awaited<ReturnType<typeof saver>> = null
+$('#keep').addEventListener('click', () => {
+  const src = print.src
+  if (!keep || !src) return
+  play.tap()
+  keep('brickendale.jpg', blobOf(src)).then(() => { play.star(3); $('#keep').classList.add('done') }, (e: { code?: string }) => {
+    if (e?.code === 'declined') return
+    play.no()
+    if (e?.code !== 'rate_limited') $('#keep').hidden = true // it can't work here
+  })
+})
+function closeAlbum() {
+  play.tap()
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  print.removeAttribute('src')
+  photos = []
+  if (albumFrom === 'worlds') return show('worlds')
+  show('world')
+  stage.invalidate()
+}
+$('#unalbum').addEventListener('click', closeAlbum)
+$('#snap').addEventListener('click', () => void snap())
+$('#photos').addEventListener('click', async () => { play.tap(); const whose = child, all = await photosOf(whose); if (all.length && child === whose && screen === 'worlds') openAlbum('worlds', all) })
 
 // --- layers, tucked away behind a button -------------------------------------
 
@@ -1012,7 +1111,7 @@ const KEYS: Record<string, () => void> = {
   d: () => pick(DIG), 0: () => pick(DIG), ',': () => step(-1), '.': () => step(1),
   t: () => { const open = tabs.filter((b) => !b.hidden); open[(open.findIndex((b) => b.ariaPressed === 'true') + 1) % open.length].click() },
   '+': () => stage.zoom(1.3), '=': () => stage.zoom(1.3), '-': () => stage.zoom(1 / 1.3),
-  q: () => turn(-1), e: () => turn(1), c: () => openBook('creatures'), p: () => $('#folk').click(), g: handle, i: () => (room ? goOut() : enterNearest()), w: () => { if (!room) find() }, h: goHome, u: undo, n: () => setNight(!stage.night), m: () => speaker.click(), l: () => { if (!room) $('#peel').click() },
+  q: () => turn(-1), e: () => turn(1), c: () => openBook('creatures'), p: () => $('#folk').click(), g: handle, i: () => (room ? goOut() : enterNearest()), w: () => { if (!room) find() }, h: goHome, u: undo, n: () => setNight(!stage.night), m: () => speaker.click(), v: () => void snap(), l: () => { if (!room) $('#peel').click() },
   PageUp: () => floor(1), PageDown: () => floor(-1), ']': () => floor(1), '[': () => floor(-1),
 }
 for (let i = 1; i <= 9; i++) KEYS[i] = () => { const block = choices()[i - 1]; if (block) pick(block) }
@@ -1022,6 +1121,11 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (screen === 'worlds' && e.key === 'Escape') return showPicker()
   if (screen === 'book' && e.key === 'Escape') return shutBook()
+  if (screen === 'album') {
+    if (e.key === 'Escape') return closeAlbum()
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); void turnTo(shown + (e.key === 'ArrowLeft' ? -1 : 1)) }
+    return
+  }
   if (screen === 'maker' && e.key === 'Escape') return closeMaker('book')
   if (screen !== 'world') return // the other screens are plain buttons
   if (room && e.key === 'Escape') return goOut()
@@ -1049,7 +1153,7 @@ document.addEventListener('click', (e) => {
 // Creatures and sparkles wake the renderer only when something is about to move.
 let nextHint = 0
 setInterval(() => {
-  if (document.hidden || screen === 'picker' || screen === 'worlds' || screen === 'maker') return
+  if (document.hidden || screen === 'picker' || screen === 'worlds' || screen === 'maker' || screen === 'album') return
   const now = performance.now()
   if (screen === 'world' && now > nextHint) {
     nextHint = now + 3200

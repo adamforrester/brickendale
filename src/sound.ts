@@ -17,7 +17,16 @@ export function wake() {
   } catch { /* the game is fine without sound */ }
 }
 
-function note(freq: number, at = 0, length = 0.16, level = 0.3, type: OscillatorType = 'triangle', slide = 1) {
+let tune: GainNode | null = null // the music box, so it can be stopped
+/** Tunes of our own, as steps of SCALE, two to a beat. -1 is a rest. */
+const TUNES = [
+  [0, 2, 3, -1, 4, 3, 2, -1, 1, 2, 3, -1, 2, 1, 0, -1, 0, 2, 3, -1, 5, 4, 3, -1, 2, 3, 2, 1, 0, -1, -1, -1],
+  [5, -1, 3, 4, 5, -1, 3, -1, 4, -1, 2, 3, 4, -1, 2, -1, 3, 4, 5, 6, 7, -1, 5, -1, 4, 3, 2, 1, 0, -1, 0, -1],
+  [0, 0, 3, 3, 4, 5, 3, -1, 2, 2, 4, 4, 3, 2, 1, -1, 0, 0, 3, 3, 5, 6, 7, -1, 5, 4, 3, 1, 0, -1, -1, -1],
+]
+let next = 0
+
+function note(freq: number, at = 0, length = 0.16, level = 0.3, type: OscillatorType = 'triangle', slide = 1, to: AudioNode = out) {
   if (!ctx || sound.muted || ctx.state !== 'running') return
   const t = ctx.currentTime + at, osc = ctx.createOscillator(), gain = ctx.createGain()
   osc.type = type
@@ -26,7 +35,7 @@ function note(freq: number, at = 0, length = 0.16, level = 0.3, type: Oscillator
   gain.gain.setValueAtTime(0.0001, t)
   gain.gain.exponentialRampToValueAtTime(level, t + 0.012)
   gain.gain.exponentialRampToValueAtTime(0.0001, t + length)
-  osc.connect(gain).connect(out)
+  osc.connect(gain).connect(to)
   osc.start(t)
   osc.stop(t + length + 0.02)
 }
@@ -46,6 +55,28 @@ function crumble(length: number, pitch: number, level: number) {
 
 const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319]
 export const play = {
+  /** The next music box tune, twice through. Returns how long it lasts, in milliseconds, even with the sound off. */
+  music: (beat: number) => {
+    const notes = TUNES[next++ % TUNES.length], step = beat / 2000
+    play.hush()
+    if (ctx && ctx.state === 'running') {
+      const mine = tune = ctx.createGain()
+      mine.connect(out)
+      for (let round = 0; round < 2; round++) notes.forEach((n, i) => {
+        if (n < 0) return
+        const at = (round * notes.length + i) * step
+        note(SCALE[n], at, 0.55, 0.2, 'sine', 1, mine)
+        note(SCALE[n] * 2, at, 0.25, 0.05, 'triangle', 1, mine)
+        if (i % 4 === 0) note(SCALE[n % 5] / 2, at, 0.5, 0.1, 'sine', 1, mine)
+      })
+    }
+    return notes.length * 2 * step * 1000
+  },
+  hush: () => { if (ctx && tune) { tune.gain.setTargetAtTime(0, ctx.currentTime, 0.05); tune = null } },
+  boing: () => { note(180, 0, 0.22, 0.35, 'sine', 2.2); note(260, 0.05, 0.2, 0.15, 'triangle', 2) },
+  whee: () => note(980, 0, 0.6, 0.16, 'sine', 0.42),
+  creak: () => { note(420, 0, 0.18, 0.14, 'sine', 1.25); note(520, 0.24, 0.2, 0.12, 'sine', 0.8) },
+  snap: () => { crumble(0.04, 3200, 0.5); note(1500, 0.05, 0.05, 0.12, 'square', 0.8); [3, 5, 7].forEach((n, i) => note(SCALE[n], 0.16 + i * 0.07, 0.25, 0.14, 'sine')) },
   place: (block: number) => { note(SCALE[block % 5] / 2, 0, 0.14, 0.4, 'sine', 0.8); crumble(0.05, 900, 0.3) },
   dig: () => { crumble(0.16, 700, 0.8); note(150, 0, 0.1, 0.3, 'sine', 0.6) },
   no: () => note(220, 0, 0.14, 0.2, 'sine', 0.85),

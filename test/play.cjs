@@ -94,7 +94,7 @@ const runs=[async()=>{ // mouse
  for(let i=0;i<3;i++){await p.mouse.click(590,430);await p.waitForTimeout(120)}
  ok('three taps hatch it',(await p.evaluate(()=>game.finds().creatures.length))===1,await state(p)+JSON.stringify([f,vis]));await p.waitForTimeout(1500);await shot(p,'hatched');
  await p.mouse.click(590,430);await p.waitForTimeout(500);ok('it joins the world',await p.evaluate(()=>game.herd.all.length===1&&document.body.dataset.screen==='world'));
- await p.click('#book');await p.waitForTimeout(300);ok('book shows 1 of 12',await p.$$eval('#pages button:not(.unknown)',b=>b.length)===1);
+ await p.click('#book');await p.waitForTimeout(300);ok('book shows only the one found',await p.$$eval('#pages button:not(.unknown)',b=>b.length)===1);
  await p.click('#pages button:not(.unknown)');await p.click('#racks button:nth-child(1)');await p.click('#styles [aria-label="Top hat"]');await shot(p,'dress-up');
  await p.click('#tuck');ok('putting it away takes it out',await p.evaluate(()=>game.herd.all.length)===0);await shot(p,'book-dressed');
  await p.click('#pages button:not(.unknown)');await p.click('#ready');ok('and it can go back in, hat and all',await p.evaluate(()=>game.herd.all.length===1&&Object.values(game.shelf().wear)[0].hat===3));await p.waitForFunction(()=>!game.stage.glide,null,{timeout:15000}); // the view glides to them first
@@ -251,7 +251,8 @@ const runs=[async()=>{ // mouse
  const count=await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b===10),0));ok('a block tapped on a wall replaces it, even behind a table',count===10&&await get(p,24,Y+1,21)===0&&await get(p,23,Y+1,20)===10&&await get(p,23,Y+1,21)===0,count+' done');
  await pick('White');for(const[x,z]of[[23,22],[24,22],[22,22],[25,22],[24,23],[24,24],[21,23]])await click(x+.5,Y,z+.5);await click(23.5,Y,22.5);
  ok('and on the floor, and twice does no harm',await get(p,23,Y-1,22)===12&&await get(p,23,Y,22)===0);
- await p.click('#dig');await click(25.5,Y,22.5);const hole=await get(p,25,Y-1,22);await pick('White');{const q=await scr(p,25,Y-.4,22.4);await p.mouse.click(q.x,q.y)}ok('a hole in the floor can be filled',hole===0&&await get(p,25,Y-1,22)===12);
+ await p.evaluate(Y=>{const c=game.herd.all.find(c=>c.kind===7);Object.assign(c,{at:{x:25,y:Y,z:24},ride:null,path:[],length:0,next:1e12})},Y);
+ await p.click('#dig');await click(25.7,Y,22.3);const hole=await get(p,25,Y-1,22);await pick('White');{const q=await scr(p,25,Y-.4,22.4);await p.mouse.click(q.x,q.y)}ok('a hole in the floor can be filled',hole===0&&await get(p,25,Y-1,22)===12);
  ok('walls and all are on screen',await p.evaluate(Y=>{const q=game.stage.project({x:20,y:Y+2,z:20});return q.y>0},Y));
  await p.mouse.move(5,815);await shot(p,'inside');
  await p.click('#dig');await click(24.4,Y+.75,21.8);b=await bits();ok('the shovel takes one little thing away, not the table',b.length===11&&await get(p,24,Y,21)===19);
@@ -270,6 +271,41 @@ const runs=[async()=>{ // mouse
  await p.keyboard.press('i');await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});await shot(p,'inside-phone');
  await p.setViewportSize({width:844,height:390});await p.waitForTimeout(300);await p.waitForFunction(()=>!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});await shot(p,'inside-phone-wide');
  const cut=await p.$$eval('.panel button',b=>b.filter(e=>e.checkVisibility({visibilityProperty:true})&&!e.closest('#blocks')).filter(e=>{const r=e.getBoundingClientRect();return r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight||r.width<50||r.height<40}).map(e=>e.ariaLabel).join());ok('buttons fit a phone inside',!cut,cut);
+},async()=>{ // toys, music, creatures that belong somewhere, camera and album
+ const p=await open({viewport:{width:1180,height:820},big:true});
+ await p.evaluate(()=>{const{world:w,stage:g,herd:h}=game,y=w.surface(24,24)+1;for(let x=15;x<34;x++)for(let z=15;z<34;z++)for(let q=0;q<16;q++)w.set(x,q,z,q<y?(q===y-1?1:4):0);g.home({x:24,y,z:24});g.rebuild();window.Y=y;h.focus={x:24,z:24}});
+ const Y=await p.evaluate(()=>window.Y),pick=(n)=>p.click(`#blocks [aria-label="${n}"]`),click=async(x,y,z)=>{const q=await scr(p,x,y,z);await p.mouse.click(q.x,q.y)};
+ await p.click('#tabs [aria-label="Toys"]');await p.mouse.move(5,815);
+ const spots={Trampoline:[21,25],Slide:[24,22],Swing:[26,25],'Music box':[23,28]};
+ for(const[n,[x,z]]of Object.entries(spots)){await pick(n);await click(x+.5,Y,z+.5)}
+ ok('toys can be placed',await p.evaluate(([l,Y])=>l.every(([x,z])=>game.world.get(x,Y,z)>47),[Object.values(spots),Y]));
+ await p.evaluate(Y=>{const h=game.herd;[[0,19,25],[13,28,25],[100,24,25]].forEach(([k,x,z])=>{if(k===100){game.shelf().people=[{skin:1,hair:3,top:2}];game.stage.dress(100,game.shelf().people[0])}const c=h.add(k,performance.now(),{x,y:Y,z});c.next=1e12})},Y);
+ for(let i=0;i<3;i++)await p.click('#in');
+ const riders=()=>p.evaluate(()=>game.herd.all.filter(c=>c.ride).map(c=>c.ride.shape).sort().join());
+ const count=await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b>0),0));
+ await click(21.5,Y+.3,25.5);await click(26.5,Y+1.4,25.5).catch(()=>{});await click(26.05,Y+.6,25.6);
+ await p.waitForFunction(()=>{const r=game.herd.all.filter(c=>c.ride).map(c=>c.ride.shape);return r.includes('trampoline')&&r.includes('swing')},null,{timeout:9000}).catch(()=>{});
+ ok('friends come and ride',(await riders()).includes('swing,trampoline'),await riders());
+ await p.waitForTimeout(600);await shot(p,'toys');
+ await p.waitForFunction(()=>!game.herd.all.some(c=>c.ride),null,{timeout:16000});ok('and get off again',true);
+ await p.evaluate(()=>game.herd.all.forEach(c=>c.next=1e12));await click(24.5,Y+.45,22.8);await p.waitForFunction(()=>game.herd.all.some(c=>c.ride?.shape==='slide'),null,{timeout:9000}).then(()=>ok('somebody goes down the slide',true),()=>ok('somebody goes down the slide',false));await shot(p,'slide');
+ await click(23.5,Y+.25,28.9);await p.waitForTimeout(900);ok('the music box plays',await p.evaluate(()=>[...game.herd.playing.values()].some(t=>t.shape==='musicbox')));await shot(p,'music');
+ await click(23.5,Y+.25,28.9);ok('and stops',await p.evaluate(()=>![...game.herd.playing.values()].some(t=>t.shape==='musicbox')));
+ ok('tapping toys never builds on them',await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b>0),0))===count);
+ // camera
+ await p.click('#snap');await p.waitForFunction(()=>document.querySelector('#print').naturalWidth>1000);await p.waitForTimeout(700);
+ const seen=await p.evaluate(()=>{const i=document.querySelector('#print'),c=document.createElement('canvas');c.width=60;c.height=40;const g=c.getContext('2d');g.drawImage(i,0,0,60,40);const d=g.getImageData(0,0,60,40).data,s=new Set;for(let k=0;k<d.length;k+=4)s.add((d[k]>>5)+','+(d[k+1]>>5)+','+(d[k+2]>>5));return{colours:s.size,w:i.naturalWidth,h:i.naturalHeight}});
+ ok('the camera takes a real picture',seen.colours>12&&seen.w===1600,JSON.stringify(seen));await p.screenshot({path:`${S}/photo.png`});
+ {const[d]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#keep')]);const size=require('fs').statSync(await d.path()).size;ok('it can be saved to the device',size>30000&&d.suggestedFilename()==='brickendale.jpg',size)}
+ await p.keyboard.press('Escape');ok('back to the world, exactly as it was',await p.evaluate(()=>document.body.dataset.screen==='world'&&game.stage.renderer.getPixelRatio()===.25));
+ await p.click('#sky');await p.waitForTimeout(1900);await p.keyboard.press('v');await p.waitForFunction(()=>document.querySelectorAll('#film button').length===2,null,{timeout:8000});await p.waitForTimeout(300);await p.screenshot({path:`${S}/album.png`});
+ const first=await p.evaluate(()=>document.querySelector('#print').src.length);await p.keyboard.press('ArrowRight');await p.waitForFunction(n=>{const l=document.querySelector('#print').src.length;return l!==n&&l>40000},first,{timeout:5000});ok('arrows turn the album',true);
+ await p.click('#unalbum');await p.click('#home');await p.waitForSelector('#photos:not([hidden])');await p.waitForTimeout(200);await p.screenshot({path:`${S}/shelf-photos.png`});await p.click('#photos');ok('the album opens from the shelf',await p.$$eval('#film button',b=>b.length)===2);
+ for(const v of[{width:390,height:844},{width:844,height:390}]){await p.setViewportSize(v);await p.waitForTimeout(250);ok('the album fits a phone',await p.evaluate(()=>['#print','#unalbum','#keep','#film'].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&r.height>40})))}
+ await p.setViewportSize({width:1180,height:820});await p.click('#unalbum');ok('and goes back there',await p.evaluate(()=>document.body.dataset.screen)==='worlds');
+ // the book, with everyone in it
+ await p.click('#kept button');await p.evaluate(()=>game.finds().creatures.push(...Array.from({length:18},(_,i)=>i+2).filter(k=>k!==15&&k!==19)));await p.click('#book');await p.evaluate(()=>document.querySelector('#pages').scrollTo(0,9999));await shot(p,'book-homes');await p.click('#shut');
+ await p.evaluate(()=>{const h=game.herd,y=Y;h.stopAll();h.all=[];h.setNight(false,0);[12,13,14,15,16,17,18,19].forEach((k,i)=>{const c=h.add(k,performance.now(),{x:19+(i%4)*2+(i>3?1:0),y,z:i>3?30:27});c.facing=Math.PI/4;c.next=1e12;c.length=0});game.stage.fly({x:23,y,z:28})});if(await p.evaluate(()=>game.stage.night))await p.click('#sky');await p.waitForTimeout(2200);await p.click('#in');await p.click('#in');await p.evaluate(()=>game.herd.all.forEach(c=>{c.next=1e12}));await shot(p,'natives');
 }]
 const only=process.argv[2];const queue=only?[runs[only]]:runs
 // Two at a time: more just starve each other when rendering without a graphics card.

@@ -27,6 +27,7 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - `src/land.ts` random landscapes for the four themes. `src/buildings.ts` surprise buildings and fitting them in. `src/history.ts` undo.
 - `src/treasure.ts` burying, finding and opening treasure. `src/creatures.ts` who can hatch. `src/herd.ts` how they wander, sit and go to bed. `src/save.ts` saves.
 - `src/rooms.ts` finding the room behind a door and what to show inside it. `src/little.ts` little things and where they can go (append only). `src/trinkets.ts` their models.
+- `src/toys.ts` how toys move and carry riders. `src/album.ts` the photo album, and saving a picture to the device.
 - `src/wear.ts` lists of looks and clothes (append only). `src/people.ts` people and clothing models. `src/maker.ts` the dress-up room.
 - `src/models.ts` every creature and furniture model, built in code. `src/reveal.ts` the opening moment. `src/sound.ts` synthesised sound.
 - `src/input.ts` mouse, touch and pinch. `src/main.ts` tools, layers, keyboard, wiring.
@@ -37,13 +38,13 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 ## Done means
 `npm test`, `npm run play` and `npm run build` pass, you have looked at the pictures in `test/shots/`, and `PROGRESS.md` is current.
 
-`npm run play 3` runs one scenario (0-11). Rendering is software-only and slow in a container.
+`npm run play 3` runs one scenario (0-12). Rendering is software-only and slow in a container.
 
 ## Decisions
 - **Rarity without the slot machine.** Kids love seeing whether a find is rare, so finds have 1-3 stars. But every find is new until the set is complete, nothing can be bought or missed, and nothing is timed.
 - **Treasure comes to the child.** 14 finds are always buried. After 6 empty digs one moves into the wall of the hole. Finds always end up where the camera can see them.
 - **Decorations for houses are never locked.** Chests only add extras.
-- **Three children, each with a shelf of worlds.** A new world never replaces an old one and nothing in the game deletes one, so there is nothing to guard. Creatures and chest finds belong to the child and follow them into every world. Saves are in localStorage; keep old saves loading.
+- **Three children, each with a shelf of worlds.** A new world never replaces an old one and nothing in the game deletes one, so there is nothing to guard. Creatures and chest finds belong to the child and follow them into every world. Worlds are saved in localStorage; keep old saves loading.
 - **Closed doors keep pets in by day.** At night creatures may open one to reach a bed, and close it behind them.
 - **Doors and windows line up with the wall they are put in**, or join the first wall to reach them. After that they stay as the child turns them. A turn button shows in the tray for any piece with a front; it turns the piece just placed.
 - **The world has edges.** It is big enough to explore, but the pin button always flies back to what the child built, or shows everything. An endless world would lose a small child's house.
@@ -56,6 +57,9 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - **Indoors, a block replaces the wall or floor it is tapped on**, looking past furniture, like wallpaper. Stacking blocks in a small room only got in the way.
 - **Little things** sit on a half-block grid. Tapping one changes its look or turns it, dragging moves it, the shovel takes it away. They need something to rest on and vanish with it; undo brings both back.
 - **Indoor and outdoor undo are separate**, so undo never changes something the child can't see.
+- **Tapping a toy always plays with it**, whatever is in hand, except the shovel. It moves at once, and the nearest friend who can walk there comes to ride. After a ride they won't choose a toy again for a while, or they would do nothing else.
+- **Eight creatures belong to one kind of world** and hatch there. Elsewhere they only hatch once everybody else has been met, so an egg is never a repeat until the book is full. The book shows where each one lives.
+- **Photos live in IndexedDB**, 200 per child, because they are too big for localStorage. Inside Claude the page may not start a download itself, so it asks the host's `downloads` capability, which must stay declared on the artifact.
 - **Every finger is its own tap**, so two children can build on one iPad. Only fingers that land together and move are a pinch.
 - **No online play yet.** Two iPads in one world would change the rules on multiplayer and on-device saves. The creator has to decide that first.
 - **Layers are behind a button.** Children didn't understand them in the main view.

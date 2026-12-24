@@ -78,13 +78,14 @@ button svg.fill { fill: currentColor; stroke: none; width: 68%; }
   #layers #gauge { height: 96px; }
   :root { --size: 50px; }
   .panel { gap: 2px; padding: 5px; }
+  #mine { display: grid; grid-template-columns: auto auto; }
 }
 @media (prefers-reduced-motion: reduce) { button, button img { transition: none; } #book.hello, #folk.hello, .stars svg { animation: none !important; } }
 
 /* Screens over the world. Only one shows at a time: see body[data-screen]. */
-#reveal, #shelf, #picker, #worlds, #maker { position: absolute; inset: 0; display: none; }
+#reveal, #shelf, #picker, #worlds, #maker, #album { position: absolute; inset: 0; display: none; }
 body:not([data-screen=world]) .panel { visibility: hidden; }
-[data-screen=reveal] #reveal, [data-screen=book] #shelf, [data-screen=picker] #picker, [data-screen=worlds] #worlds, [data-screen=maker] #maker { display: grid; }
+[data-screen=reveal] #reveal, [data-screen=book] #shelf, [data-screen=picker] #picker, [data-screen=worlds] #worlds, [data-screen=maker] #maker, [data-screen=album] #album { display: grid; }
 
 .stars { display: flex; justify-content: center; }
 .stars svg { width: auto; height: 100%; fill: #ffcb2e; stroke: #b9750a; stroke-width: 1.4; }
@@ -118,6 +119,10 @@ body:not([data-screen=world]) .panel { visibility: hidden; }
 #pages .unknown { background: #f8ebd0; cursor: default; }
 #pages .unknown img { filter: brightness(0); opacity: .16; }
 #pages .stars { height: 22px; }
+#pages button { position: relative; }
+#pages .native:not([aria-pressed=true]) { background: var(--home); }
+#pages .native i { position: absolute; right: 2px; top: 2px; width: 40%; aspect-ratio: 1; background: center / contain no-repeat; }
+#pages .unknown.native { opacity: .8; }
 
 #picker {
   grid-template-columns: repeat(3, minmax(0, 270px)); gap: clamp(14px, 3vw, 34px); place-content: center; padding: 20px var(--gap);
@@ -141,7 +146,7 @@ body::after { background: radial-gradient(circle at 50% 42%, #3b4a86, #1d2450 75
 body.night::after { opacity: 1; }
 #world { z-index: 1; }
 
-.panel, #reveal, #shelf, #picker, #worlds, #maker { z-index: 2; }
+.panel, #reveal, #shelf, #picker, #worlds, #maker, #album { z-index: 2; }
 
 #worlds { grid-template-rows: auto 1fr; gap: 18px; padding: max(16px, env(safe-area-inset-top)) var(--gap) 0; background: radial-gradient(circle at 50% 42%, #ffe2a0, var(--table) 70%); }
 #worlds .top { display: flex; align-items: center; gap: 14px; }
@@ -172,6 +177,28 @@ body.night::after { opacity: 1; }
 
 #pages .maker { aspect-ratio: 1; background: #5cb838; color: #fff; align-self: start; }
 #pages .maker svg { width: 48%; }
+
+/* The photo album: one big picture, and all of them in a strip below. */
+#album {
+  grid-template: 'back . keep' auto 'print print print' minmax(0, 1fr) 'film film film' auto / auto 1fr auto; gap: 14px;
+  padding: max(14px, env(safe-area-inset-top)) var(--gap) max(14px, env(safe-area-inset-bottom));
+  background: radial-gradient(circle at 50% 42%, #ffe2a0, var(--table) 70%);
+}
+#unalbum, #photos { background: var(--wood); box-shadow: 0 5px 0 var(--edge); border-radius: 50%; }
+#unalbum { grid-area: back; }
+#photos { border-radius: 20px; }
+#keep { grid-area: keep; background: #3c9be8; color: #fff; box-shadow: 0 5px 0 #2470b0; }
+#keep .on, #keep.done .off { display: none; }
+#keep.done { background: #5cb838; box-shadow: 0 5px 0 #3d8a22; }
+#keep.done .on { display: inline; }
+#print { grid-area: print; place-self: center; max-width: 100%; max-height: 100%; border: clamp(8px, 1.6vmin, 16px) solid #fff; border-radius: 14px; box-shadow: 0 8px 26px #7a4a2255; -webkit-touch-callout: default; user-select: auto; -webkit-user-select: auto; }
+#album.new #print { animation: print .45s backwards; }
+@keyframes print { from { transform: scale(1.18); filter: brightness(1.7); opacity: .4; } }
+#film { grid-area: film; display: flex; gap: 10px; overflow-x: auto; touch-action: pan-x; padding: 6px; scrollbar-width: none; }
+#film button { width: auto; height: auto; touch-action: pan-x; border-radius: 12px; }
+#film img { width: auto; height: clamp(58px, 12vmin, 96px); border: 4px solid #fff; border-radius: 12px; }
+#film [aria-pressed=true] img { border-color: var(--pick); }
+@media (prefers-reduced-motion: reduce) { #album.new #print { animation: none; } }
 
 /* The dress-up room: the character on one side, the wardrobe on the other. */
 #maker {

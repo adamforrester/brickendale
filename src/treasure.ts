@@ -1,5 +1,6 @@
 import { BLOCKS, CHEST, EGG, id, isTreasure } from './blocks'
 import { CREATURES } from './creatures'
+import type { Theme } from './land'
 import { RARE, RARE_FROM } from './wear'
 import { GROUND, PLACED, SIDES, type Cell, type Random, type World } from './world'
 
@@ -72,19 +73,24 @@ export function dug(world: World, c: Cell, finds: Finds, random: Random) {
 
 export const isNatural = (world: World, c: Cell) => natural(world, c, SURFACE)
 
-/** Something new every time until the set is complete, so there is no such thing as a bad egg. */
-export function open(kind: number, finds: Finds, random: Random): Prize {
-  const draw = (all: number[], have: number[], stars: (n: number) => number) => {
-    const unseen = all.filter((n) => !have.includes(n))
-    const pool = unseen.length ? unseen : all
-    const weight = (n: number) => [0, 6, 3, 1][stars(n)]
+const LOCAL = 4 // how much likelier an egg holds somebody who lives in this kind of world
+
+/**
+ * Something new every time until the set is complete, so there is no such thing as a bad egg.
+ * Creatures that belong to another kind of world only hatch here once there is nobody else left to meet.
+ */
+export function open(kind: number, finds: Finds, random: Random, theme?: Theme): Prize {
+  const draw = (all: number[], have: number[], stars: (n: number) => number, likely: (n: number) => number = () => 1) => {
+    const unseen = all.filter((n) => !have.includes(n)), near = unseen.filter(likely)
+    const pool = near.length ? near : unseen.length ? unseen : all
+    const weight = (n: number) => [0, 6, 3, 1][stars(n)] * (likely(n) || 1)
     let roll = random() * pool.reduce((sum, n) => sum + weight(n), 0)
     const pick = pool.find((n) => (roll -= weight(n)) < 0) ?? pool[pool.length - 1]
     if (unseen.length) have.push(pick)
     return { pick, stars: stars(pick), fresh: unseen.length > 0 }
   }
   if (kind === EGG) {
-    const { pick, ...rest } = draw(CREATURES.map((_, i) => i), finds.creatures, (n) => CREATURES[n].stars)
+    const { pick, ...rest } = draw(CREATURES.map((_, i) => i), finds.creatures, (n) => CREATURES[n].stars, (n) => { const { home } = CREATURES[n]; return !theme || !home ? 1 : home === theme ? LOCAL : 0 })
     return { creature: pick, ...rest }
   }
   const items = BLOCKS.flatMap((b, i) => (b.tab === 'treasure' ? [i + 1] : []))

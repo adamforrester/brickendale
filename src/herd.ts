@@ -1,5 +1,6 @@
 import { BLOCKS } from './blocks'
 import type { Room } from './rooms'
+import { BEAT, MUSIC, RIDES, riding, toyAt } from './toys'
 import { OPEN, type Cell, type Random, type World } from './world'
 
 interface Vec { x: number; y: number; z: number }
@@ -15,11 +16,13 @@ export interface Critter {
   path: Cell[] // on the way to a bed or chair
   asleep: boolean
   held: Vec | null // in a child's fingers
+  ride: { toy: Cell; shape: string; start: number } | null // `start` is when they got on
+  tired: number // had a go: won't choose a toy again before this, unless a child asks
 }
 
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 /** How high the top of each piece is, so nobody floats above the bed they sleep in. */
-const TOPS: Record<string, number> = { bed: 0.47, chair: 0.48, table: 0.67, fence: 0.86, roof: 0.55, toadstool: 0.84, bones: 0.74, window: 1, door: 1, sofa: 0.44, drawers: 0.82, cooker: 0.9, bath: 0.3, toilet: 0.48 }
+const TOPS: Record<string, number> = { bed: 0.47, chair: 0.48, table: 0.67, fence: 0.86, roof: 0.55, toadstool: 0.84, bones: 0.74, window: 1, door: 1, sofa: 0.44, drawers: 0.82, cooker: 0.9, bath: 0.3, toilet: 0.48, trampoline: 0.33, slide: 0.86, swing: 0.34, musicbox: 0.48 }
 /** Everything people and creatures sit on. */
 const SEATS = ['chair', 'sofa', 'toilet', 'bath']
 const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -35,6 +38,10 @@ export class Herd {
   here(c: Critter) { return this.room ? this.room.has(c.at) : c.at.y <= this.world.cut + 1 }
   /** Called when a creature opens a door on its way to bed, or closes it behind itself. */
   onDoor: (at: Cell, open: boolean) => void = () => {}
+  /** Toys on the move, by cell, whether or not anybody is on them. */
+  playing = new Map<number, { toy: Cell; shape: string; start: number; until: number }>()
+  /** Called when a music box stops, or is taken away. */
+  onQuiet: () => void = () => {}
   constructor(private world: World, private random: Random, private calm: () => boolean) {}
 
   /** Highest place to stand in a column, or -1. */
@@ -67,18 +74,18 @@ export class Herd {
   private on(c: Cell, shape: string) {
     const under = this.world.get(c.x, c.y - 1, c.z)
     const is = under ? BLOCKS[under - 1].shape : undefined
-    return !!is && (shape === 'chair' ? SEATS.includes(is) : is === shape)
+    return !!is && (shape === 'chair' ? SEATS.includes(is) : shape === 'ride' ? is in RIDES : is === shape)
   }
 
   add(kind: number, now: number, at = this.somewhere()) {
     this.remove(kind)
-    const c: Critter = { kind, at, from: this.spot(at), start: now, length: 0, height: 0, next: now + 1200, facing: Math.PI / 4, path: [], asleep: false, held: null }
+    const c: Critter = { kind, at, from: this.spot(at), start: now, length: 0, height: 0, next: now + 1200, facing: Math.PI / 4, path: [], asleep: false, held: null, ride: null, tired: 0 }
     this.all.push(c)
     this.cheer(c, now)
     return c
   }
   /** Picked up, like a doll. */
-  lift(c: Critter, now: number) { c.held = this.where(c, now); c.path = []; c.asleep = false; c.length = 0 }
+  lift(c: Critter, now: number) { c.held = this.where(c, now); c.ride = null; c.path = []; c.asleep = false; c.length = 0 }
   carry(c: Critter, over: Cell) { const s = this.spot(over); c.held = { x: s.x, y: s.y + 0.4, z: s.z } }
   /** Put down. On a chair they sit for a while, and on a bed they have a nap. */
   drop(c: Critter, at: Cell, now: number) {
@@ -128,7 +135,84 @@ export class Herd {
       this.onDoor(left, false)
     }
   }
-  cheer(c: Critter, now: number) { if (!this.calm() && !c.asleep) this.go(c, c.at, now, 0.7, 420) }
+  cheer(c: Critter, now: number) { if (!this.calm() && !c.asleep && !c.ride) this.go(c, c.at, now, 0.7, 420) }
+
+  // --- toys ---
+
+  /** Somebody tapped a toy: it moves at once, and the nearest friend who can get there comes to play. */
+  play(toy: Cell, shape: string, now: number, length = RIDES[shape]) {
+    const key = this.world.index(toy.x, toy.y, toy.z), going = this.playing.get(key), above = { ...toy, y: toy.y + 1 }
+    if (shape === MUSIC) {
+      this.playing.set(key, { toy, shape, start: now, until: now + length })
+      for (const c of this.all) if (!c.path.length) c.next = Math.min(c.next, now + BEAT)
+      return
+    }
+    const on = this.all.find((c) => !c.held && same(c.at, above))
+    if (on?.ride) { if (shape !== 'slide' && going) going.until = now + length; return } // keep going
+    if (on && !on.length && !on.asleep) return this.board(on, now)
+    if (shape !== 'slide') this.playing.set(key, { toy, shape, start: going?.start ?? now, until: now + length / 2 })
+    if (on) return
+    let best: { c: Critter; path: Cell[] } | null = null
+    for (const c of this.all) {
+      if (c.held || c.asleep || c.ride || !this.here(c)) continue
+      const path = this.route(c, (p) => same(p, above), 14, false)
+      if (path?.length && path.length < (best?.path.length ?? 99)) best = { c, path }
+    }
+    if (best) { best.c.path = best.path; best.c.next = now }
+  }
+  /** Stops a music box, if it is playing. */
+  quiet(toy: Cell) {
+    const key = this.world.index(toy.x, toy.y, toy.z), was = this.playing.get(key)
+    if (was?.shape !== MUSIC) return false
+    this.playing.delete(key)
+    this.onQuiet()
+    return true
+  }
+  stopAll() { if ([...this.playing.values()].some((p) => p.shape === MUSIC)) this.onQuiet(); this.playing.clear() }
+
+  /** Gets on whatever toy is underneath, if there is one. */
+  private board(c: Critter, now: number) {
+    const toy = { ...c.at, y: c.at.y - 1 }, shape = toyAt(this.world, toy)
+    if (!shape || !RIDES[shape]) return
+    const key = this.world.index(toy.x, toy.y, toy.z), going = this.playing.get(key)
+    c.facing = (this.world.metaAt(toy) & 3) * Math.PI / 2
+    c.ride = { toy, shape, start: now }
+    c.length = 0
+    this.playing.set(key, { toy, shape, start: (shape === 'swing' && going?.start) || now, until: now + RIDES[shape] })
+  }
+  /** What a rider's toy is doing now: how long it has been going, and how long is left. */
+  private moment(c: Critter, now: number) {
+    const { toy } = c.ride!, p = this.playing.get(this.world.index(toy.x, toy.y, toy.z))
+    return p ? { t: this.calm() ? 0 : now - p.start, left: p.until - now } : { t: 0, left: 0 }
+  }
+  /** How a rider leans and turns. */
+  sway(c: Critter, now: number) {
+    if (!c.ride) return { lean: 0, spin: 0 }
+    const { t, left } = this.moment(c, now)
+    return riding(this.world, c.ride.toy, c.ride.shape, t, left)
+  }
+  private keepRiding(c: Critter, now: number) {
+    const { toy, shape } = c.ride!, w = this.world
+    if (toyAt(w, toy) !== shape || !w.standable(c.at.x, c.at.y, c.at.z)) { // taken away, or built over
+      c.from = this.where(c, now)
+      c.ride = null
+      c.next = now
+      return
+    }
+    if (this.moment(c, now).left > 0) return
+    c.next = now + 250
+    c.tired = now + 15000 + this.random() * 15000
+    if (shape === 'slide') { // off the bottom, if there is room
+      const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][w.metaAt(toy) & 3], x = toy.x + dx, z = toy.z + dz
+      const y = [toy.y, toy.y - 1].find((h) => w.standable(x, h, z) && w.free(x, toy.y, z))
+      const end = y && { x, y, z }
+      if (end && !this.all.some((o) => o !== c && same(o.at, end))) this.go(c, end, now, 0.05, 220)
+    }
+    c.ride = null
+  }
+
+  /** Everybody with nothing better to do looks at the camera. */
+  smile(way: number) { for (const c of this.all) if (!c.length && !c.asleep && !c.held && !c.ride && !this.seat(c)) c.facing = way }
 
   /** Doors a creature opened itself, to close again afterwards. */
   private opened: Cell[] = []
@@ -147,6 +231,11 @@ export class Herd {
   where(c: Critter, now: number): Vec {
     if (c.held) return c.held
     const to = this.spot(c.at)
+    if (c.ride) {
+      const { toy, shape, start } = c.ride, { t, left } = this.moment(c, now), r = riding(this.world, toy, shape, t, left)
+      const way = (this.world.metaAt(toy) & 3) * Math.PI / 2, k = Math.min(1, (now - start) / 220) // eases on
+      return { x: to.x + Math.sin(way) * r.along * k, y: to.y + (toy.y + r.up - to.y) * k, z: to.z + Math.cos(way) * r.along * k }
+    }
     if (!c.length) return to
     const k = Math.min(1, Math.max(0, (now - c.start) / c.length))
     const arc = this.calm() ? 0 : c.height * 4 * k * (1 - k)
@@ -158,15 +247,23 @@ export class Herd {
     let busy = false
     for (const c of this.all) {
       if (c.held) continue
-      if (c.length && now - c.start >= c.length) c.length = 0
-      if (!c.length) this.think(c, now)
-      busy ||= c.length > 0
+      if (c.length && now - c.start >= c.length) {
+        c.length = 0
+        if (!c.path.length && !c.asleep) this.board(c, now) // hopped onto a toy
+      }
+      if (c.ride) this.keepRiding(c, now)
+      else if (!c.length) this.think(c, now)
+      busy ||= c.length > 0 || !!c.ride
+    }
+    for (const [key, p] of this.playing) {
+      if (now < p.until && toyAt(this.world, p.toy) === p.shape) busy ||= !this.calm()
+      else { this.playing.delete(key); if (p.shape === MUSIC) this.onQuiet() }
     }
     return busy
   }
   /** Is anyone about to move? */
   stirring(now: number) {
-    return this.all.some((c) => !c.held && (c.length || (now >= c.next && !(c.asleep && this.night)) || !this.world.standable(c.at.x, c.at.y, c.at.z)))
+    return this.playing.size > 0 || this.all.some((c) => !c.held && (c.length || c.ride || (now >= c.next && !(c.asleep && this.night)) || !this.world.standable(c.at.x, c.at.y, c.at.z)))
   }
 
   /** Places one hop away. Closed doors only open for a creature going to bed: by day they keep a pet in. */
@@ -185,15 +282,15 @@ export class Herd {
     return out
   }
 
-  /** The shortest way to the nearest free bed or chair, or null. */
-  route(c: Critter, shape: string, reach: number, doors: boolean): Cell[] | null {
+  /** The shortest way to the nearest free bed, chair or toy, or to a chosen place. Null if there is none. */
+  route(c: Critter, goal: string | ((p: Cell) => boolean), reach: number, doors: boolean): Cell[] | null {
     const key = (p: Cell) => this.world.w * (this.world.d * p.y + p.z) + p.x
     const came = new Map<number, Cell | null>([[key(c.at), null]])
     let edge = [c.at]
     for (let far = 0; far <= reach && edge.length; far++) {
       const next: Cell[] = []
       for (const p of edge) {
-        if (this.on(p, shape) && !this.all.some((o) => o !== c && same(o.path[o.path.length - 1] ?? o.at, p))) {
+        if ((typeof goal === 'string' ? this.on(p, goal) : goal(p)) && !this.all.some((o) => o !== c && same(o.path[o.path.length - 1] ?? o.at, p))) {
           const path: Cell[] = []
           for (let q: Cell | null = p; q && !same(q, c.at); q = came.get(key(q)) ?? null) path.unshift(q)
           return path
@@ -242,6 +339,18 @@ export class Herd {
       c.asleep = true
       return
     }
+    const tune = [...this.playing.values()].find((p) => p.shape === MUSIC && Math.abs(p.toy.x - c.at.x) + Math.abs(p.toy.z - c.at.z) <= 8 && Math.abs(p.toy.y - c.at.y) <= 2)
+    if (tune && !this.calm()) { // dance on the beat
+      const beat = Math.ceil((now - tune.start + 1) / BEAT)
+      this.go(c, c.at, now, 0.22, BEAT * 0.7)
+      c.facing += beat % 4 < 2 ? 0.7 : -0.7
+      c.next = tune.start + beat * BEAT
+      return
+    }
+    if (now > c.tired && this.random() < 0.1) {
+      const toy = this.route(c, 'ride', 14, false)
+      if (toy?.length) { c.path = toy; return }
+    }
     if (this.on(c.at, 'chair') && this.random() < 0.7) { this.settle(c); c.next = now + 5000 + this.random() * 5000; return }
     if (this.random() < 0.1) {
       const chair = this.route(c, 'chair', 12, false)
@@ -252,7 +361,7 @@ export class Herd {
 
   private wander(c: Critter, now: number) {
     const { world: w } = this
-    const pool = this.steps(c.at, false).filter((s) => !this.all.some((o) => o !== c && same(o.at, s)))
+    const pool = this.steps(c.at, false).filter((s) => !this.all.some((o) => o !== c && same(o.at, s)) && !(now < c.tired && this.on(s, 'ride')))
     // Never trapped: with open sky above, a big leap gets it out of any hole.
     if (!pool.length && this.top(c.at.x, c.at.z) === c.at.y) for (const [dx, dz] of WAYS) {
       const x = c.at.x + dx, z = c.at.z + dz
