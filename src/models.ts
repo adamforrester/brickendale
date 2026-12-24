@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 type V3 = [number, number, number]
 const EYE = 0x33251f, GLINT = 0xfffffe
 
-class Kit {
+export class Kit {
   private parts: THREE.BufferGeometry[] = []
   /** Sleepy models have their eyes shut. */
   constructor(private sleepy = false) {}
@@ -51,12 +51,14 @@ class Kit {
       if (cheeks) this.ball([size * 0.95, size * 0.55, size * 0.4], [s * (gap + size * 0.75), y - size * 0.95, z - size * 0.2], 0xff9c9c)
     })
   }
+  /** Adds something already made, such as a hat. */
+  join(g: THREE.BufferGeometry, [x, y, z]: V3, size = 1) { this.parts.push(g.scale(size, size, size).translate(x, y, z)); return this }
   done() { return mergeGeometries(this.parts) }
 }
 
 const CREAM = 0xfff6e6, WOOD = 0xc98645, DARK = 0x9a6233, GREEN = 0x4fa845
 
-function petals(kit: Kit, x: number, y: number, z: number, color: number, r = 0.075) {
+export function petals(kit: Kit, x: number, y: number, z: number, color: number, r = 0.075) {
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2
     kit.ball([r * 1.5, r * 0.9, r * 1.5], [x + Math.cos(a) * r, y, z + Math.sin(a) * r], color)
@@ -268,10 +270,10 @@ const CREATURE_KITS: Record<string, (k: Kit) => void> = {
   },
 }
 
-export function creatureGeometry(name: string, sleepy = false) {
+export function creatureKit(name: string, sleepy = false) {
   const kit = new Kit(sleepy)
   CREATURE_KITS[name](kit)
-  return kit.done()
+  return kit
 }
 
 export { starShape }

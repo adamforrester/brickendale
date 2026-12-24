@@ -2,15 +2,17 @@ import './style.css'
 import { BLOCKS, id, isTreasure, SURPRISE } from './blocks'
 import { raise, surpriseAt } from './buildings'
 import { CREATURES } from './creatures'
-import { Herd } from './herd'
+import { Herd, type Critter } from './herd'
 import { History } from './history'
 import { listen } from './input'
-import { FACE, landscape, meadow, miniature, THEMES, type Theme } from './land'
+import { FACE, grown, landscape, meadow, miniature, THEMES, type Theme } from './land'
+import { Maker } from './maker'
 import { Reveal } from './reveal'
-import { readChild, readWorld, SHELF, unpack, writeChild, writeWorld, type Child } from './save'
+import { keepSmall, openWorld, readChild, readWorld, SHELF, writeChild, writeWorld, type Child } from './save'
 import { play, sound, wake } from './sound'
 import { Stage } from './stage'
 import { dug, hint, isNatural, open, stock, warmth, type Finds, type Prize } from './treasure'
+import { anyone, CROWD, PERSON, RARE, RARE_FROM, STYLES } from './wear'
 import { besides, OPEN, World, type Cell, type Hit } from './world'
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!
@@ -18,7 +20,8 @@ const $$ = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll
 const DIG = 0
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const world = new World()
+/** The land is 48 blocks each way. Tests may ask for a small one. */
+const world = new World(import.meta.env.DEV && location.search === '?small' ? 24 : 48)
 const herd = new Herd(world, Math.random, calm)
 const canvas = $<HTMLCanvasElement>('#world')
 const stage = new Stage(canvas, world, herd)
@@ -36,7 +39,7 @@ let tool = 1 // a block id, or DIG
 let spin = 0 // extra quarter turns, remembered from the last piece turned
 let latest: Cell | null = null // the piece just placed, which the turn button turns
 let cursor: { x: number; z: number } | null = null // keyboard only
-let screen: 'picker' | 'worlds' | 'world' | 'book' | 'reveal' = 'picker'
+let screen: 'picker' | 'worlds' | 'world' | 'book' | 'maker' | 'reveal' = 'picker'
 
 const show = (next: typeof screen) => { screen = next; document.body.dataset.screen = next }
 
@@ -65,7 +68,7 @@ function saveNow() {
   pending = 0
   if (place < 0 || !touched) return
   if (!shelf.worlds.includes(place)) shelf.worlds.push(place)
-  writeWorld(child, place, world, { theme, out: herd.all.map((c) => c.kind), picture: stage.snapshot(SKY[theme]) })
+  writeWorld(child, place, world, { theme, out: herd.all.map((c) => c.kind), picture: stage.snapshot(SKY[theme], world.homestead()) })
   writeChild(child, shelf)
 }
 addEventListener('pagehide', () => { if (pending) saveNow() })
@@ -91,6 +94,7 @@ function showWorlds(whose: number) {
   child = whose
   shelf = readChild(child)
   finds = shelf.finds
+  dressEveryone()
   place = -1
   $('#whose').replaceChildren(cards[child].querySelector('svg')!.cloneNode(true))
   fresh.replaceChildren()
@@ -116,29 +120,50 @@ function start(kind: Theme) {
   theme = kind
   place = Math.max(-1, ...shelf.worlds) + 1
   landscape(world, theme, 1 + Math.floor(Math.random() * 1e9))
-  arrive(finds.creatures.slice(-2)) // the newest friends come along
+  // The newest friends come along.
+  arrive([...finds.creatures.slice(-2), ...people().map((_, i) => PERSON + i).slice(-2)])
 }
 function resume(id: number) {
   const save = readWorld(child, id)
   if (!save) return
-  try {
-    unpack(save.cells, world.cells)
-    unpack(save.meta, world.meta)
-  } catch { return play.no() } // damaged: leave it alone rather than overwrite it
+  const saved = openWorld(save, world.w)
+  if (!saved) return play.no() // damaged: leave it alone rather than overwrite it
   theme = save.theme
   place = id
-  arrive(save.out)
+  if (saved.w === world.w) { world.cells.set(saved.cells); world.meta.set(saved.meta) }
+  else { // from before the land grew
+    keepSmall(child, id, save)
+    grown(saved, world, theme, 1 + child * 1000 + id) // the same new land each time, until something changes
+  }
+  arrive(save.out, saved.w !== world.w)
   // Opening a world moves it to the front of the shelf.
   shelf.worlds = [...shelf.worlds.filter((w) => w !== id), id]
   writeChild(child, shelf)
 }
-function arrive(friends: number[]) {
+const people = () => shelf.people ??= []
+const lookOf = (kind: number) => (kind >= PERSON ? people()[kind - PERSON] : shelf.wear?.[kind])
+const voiceOf = (kind: number) => (kind >= PERSON ? 480 + ((kind * 137) % 460) : CREATURES[kind].voice)
+const nameOf = (kind: number) => (kind >= PERSON ? 'Person' : CREATURES[kind].name)
+let dressed = -1 // whose clothes the characters have on
+function dressEveryone() {
+  if (dressed === child) return
+  dressed = child
+  CREATURES.forEach((_, kind) => stage.dress(kind, lookOf(kind)))
+  people().forEach((look, i) => stage.dress(PERSON + i, look))
+}
+
+function arrive(friends: number[], wider = false) {
   world.cut = world.h - 1
   stock(world, Math.random)
   log.clear()
   herd.all = []
+  holds.clear()
   setNight(false, true)
-  friends.forEach((kind) => herd.add(kind, performance.now()))
+  // Open at the thing they built. A world that has just grown opens at its old heart.
+  const heart = wider ? null : world.homestead()
+  stage.home(heart)
+  herd.focus = stage.focus
+  friends.filter((kind) => kind < CREATURES.length || lookOf(kind)).forEach((kind) => herd.add(kind, performance.now()))
   cursor = null
   spin = 0
   latest = null
@@ -146,7 +171,6 @@ function arrive(friends: number[]) {
   document.body.dataset.theme = theme
   $('#layers').hidden = true
   $('#peel').ariaExpanded = 'false'
-  stage.home()
   tab = undefined
   drawTray()
   pick(theme === 'meadow' ? 1 : FACE[theme])
@@ -179,7 +203,7 @@ function drawTray() {
     tools.set(block, b)
   }
   tray.scrollLeft = 0
-  tabs[2].hidden = !finds.items.length
+  tabs[2].hidden = !finds.items.some((item) => item < RARE_FROM)
   tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i] === tab)))
 }
 tabs.forEach((b, i) => b.addEventListener('click', () => {
@@ -379,18 +403,63 @@ function critterAt(x: number, y: number, h: Hit | null) {
   const { origin: o, direction: d } = stage.ray(x, y)
   let limit = Infinity
   if (h) limit = h.nx ? (h.x + (h.nx > 0 ? 1 : 0) - o.x) / d.x : h.ny ? (h.y + (h.ny > 0 ? 1 : 0) - o.y) / d.y : (h.z + (h.nz > 0 ? 1 : 0) - o.z) / d.z
-  return herd.pick(o, d, limit, performance.now())?.critter
+  return herd.pick(o, d, limit, performance.now())
 }
 function pet(kind: number) {
   const c = herd.all.find((o) => o.kind === kind)
   if (!c) return
-  if (c.asleep) play.snore(CREATURES[kind].voice)
-  else play.chirp(CREATURES[kind].voice)
+  if (c.asleep) play.snore(voiceOf(kind))
+  else play.chirp(voiceOf(kind))
   stage.twinkle({ ...c.at, y: c.at.y + 1 })
   herd.cheer(c, performance.now())
 }
 
+/** Characters in children's fingers, by finger. The keyboard is finger 0. */
+const KEYS_HAND = 0
+const holds = new Map<number, { c: Critter; at: Cell }>()
+function lift(finger: number, c: Critter) {
+  holds.set(finger, { c, at: { ...c.at } })
+  play.chirp(voiceOf(c.kind))
+  herd.lift(c, performance.now())
+  herd.carry(c, c.at)
+  stage.invalidate()
+}
+function carryTo(finger: number, over: Cell) {
+  const hold = holds.get(finger)
+  const at = hold && world.inside(over.x, 0, over.z) && herd.landing(hold.c, over)
+  if (!at) return
+  hold.at = at
+  herd.carry(hold.c, at)
+  if (finger !== KEYS_HAND) stage.setFrame(null)
+  stage.invalidate()
+}
+function letGo(finger: number) {
+  const hold = holds.get(finger)
+  if (!hold) return
+  holds.delete(finger)
+  // Somebody may have built there in the meantime.
+  herd.drop(hold.c, herd.landing(hold.c, hold.at) ?? hold.c.at, performance.now())
+  play.place(1)
+  stage.setFrame(null)
+  saveSoon()
+}
+
 listen(canvas, stage, {
+  grab(finger, x, y) {
+    if (screen !== 'world') return false
+    const c = critterAt(x, y, hit(x, y))
+    if (!c || c.held) return false
+    cursor = null
+    lift(finger, c)
+    return true
+  },
+  carry(finger, x, y) {
+    const h = hit(x, y)
+    if (!h) return
+    const shape = BLOCKS[world.shown(h.x, h.y, h.z) - 1]?.shape
+    carryTo(finger, shape === 'chair' || shape === 'bed' ? { x: h.x, y: h.y + 1, z: h.z } : beside(h))
+  },
+  drop: letGo,
   tap(x, y, second) {
     if (screen !== 'world') return
     cursor = null
@@ -407,6 +476,7 @@ listen(canvas, stage, {
     if (screen !== 'world') return
     cursor = null
     const h = hit(x, y)
+    canvas.style.cursor = critterAt(x, y, h) ? 'grab' : ''
     const spot = h && (tool === DIG || isTreasure(world.shown(h.x, h.y, h.z)) ? h : beside(h))
     stage.setFrame(spot && world.inside(spot.x, spot.y, spot.z) && !critterAt(x, y, h) ? spot : null)
   },
@@ -452,7 +522,8 @@ curtain.addEventListener('click', () => {
   o.ready = performance.now() + 1100
   curtain.dataset.stars = String(prize.stars)
   curtain.classList.add('open')
-  const name = 'creature' in prize ? CREATURES[prize.creature].name : BLOCKS[prize.item - 1].name
+  const rare = 'item' in prize && RARE[prize.item - RARE_FROM]
+  const name = 'creature' in prize ? nameOf(prize.creature) : rare ? STYLES[rare.slot][rare.n] : BLOCKS[prize.item - 1].name
   curtain.ariaLabel = `${name}. ${prize.stars} of 3 stars`
   play.prize(prize.stars)
 })
@@ -468,47 +539,101 @@ function closeFind() {
   if (!prize) return
   if ('creature' in prize) {
     pet(prize.creature)
-    $('#book').classList.remove('hello')
-    void $('#book').offsetWidth
-    $('#book').classList.add('hello')
-  } else { drawTray(); pick(prize.item) }
+    hello('#book')
+  } else if (prize.item >= RARE_FROM) hello('#folk') // something new to wear
+  else { drawTray(); pick(prize.item) }
+}
+
+function hello(sel: string) {
+  $(sel).classList.remove('hello')
+  void $(sel).offsetWidth
+  $(sel).classList.add('hello')
 }
 
 // --- the creature book -----------------------------------------------------
 
 const pages = $('#pages')
-function openBook() {
+let reading: 'creatures' | 'people' = 'creatures'
+function openBook(which = reading) {
   play.tap()
+  reading = which
   pages.replaceChildren()
-  CREATURES.forEach((def, kind) => {
-    const have = finds.creatures.includes(kind)
-    const b = button(pages, have ? def.name : 'Not found yet', icons.creatures[kind])
-    const stars = document.createElement('span')
-    stars.className = 'stars'
-    stars.innerHTML = STAR.repeat(def.stars)
-    b.append(stars)
-    b.className = have ? '' : 'unknown'
-    b.disabled = !have
-    const mark = () => b.setAttribute('aria-pressed', String(herd.all.some((c) => c.kind === kind)))
-    if (have) mark()
-    b.addEventListener('click', () => {
-      play.chirp(def.voice)
-      if (herd.all.some((c) => c.kind === kind)) herd.remove(kind)
-      else herd.add(kind, performance.now())
-      mark()
-      saveSoon()
-      stage.invalidate()
+  const out = (kind: number) => String(herd.all.some((c) => c.kind === kind))
+  if (which === 'people') {
+    const all = people(), pictures = stage.portraits(all.map((look, i) => ({ kind: PERSON + i, look })), 190)
+    if (all.length < CROWD) {
+      const b = button(pages, 'Make somebody new')
+      b.className = 'maker'
+      b.innerHTML = '<svg viewBox="0 0 32 32"><path d="M16 6v20M6 16h20"/></svg>'
+      b.addEventListener('click', () => { play.spotted(); dressUp(PERSON + people().length) })
+    }
+    all.forEach((_, i) => {
+      const b = button(pages, `Person ${i + 1}`, pictures[i])
+      b.setAttribute('aria-pressed', out(PERSON + i))
+      b.addEventListener('click', () => { play.chirp(voiceOf(PERSON + i)); dressUp(PERSON + i) })
     })
-  })
+  } else {
+    const clothed = finds.creatures.filter((kind) => lookOf(kind))
+    const pictures = new Map(stage.portraits(clothed.map((kind) => ({ kind, look: lookOf(kind) })), 190).map((p, i) => [clothed[i], p]))
+    CREATURES.forEach((def, kind) => {
+      const have = finds.creatures.includes(kind)
+      const b = button(pages, have ? def.name : 'Not found yet', pictures.get(kind) ?? icons.creatures[kind])
+      const stars = document.createElement('span')
+      stars.className = 'stars'
+      stars.innerHTML = STAR.repeat(def.stars)
+      b.append(stars)
+      b.className = have ? '' : 'unknown'
+      b.disabled = !have
+      if (have) b.setAttribute('aria-pressed', out(kind))
+      b.addEventListener('click', () => { play.chirp(def.voice); dressUp(kind) })
+    })
+  }
+  $('#shelf').ariaLabel = which === 'people' ? 'My people' : 'My creatures'
   show('book')
   $('#shut').focus({ preventScroll: true })
 }
 const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.4-6 3.4 1.3-6.7-5-4.6 6.8-.8z"/></svg>'
 $('#stars').innerHTML = STAR.repeat(3)
 function shutBook() { play.tap(); show('world'); $('#shut').blur() }
-$('#book').addEventListener('click', openBook)
+$('#book').addEventListener('click', () => openBook('creatures'))
+$('#folk').addEventListener('click', () => people().length ? openBook('people') : (reading = 'people', play.spotted(), dressUp(PERSON)))
 $('#shut').addEventListener('click', shutBook)
 $('#shelf').addEventListener('click', (e) => { if (e.target === e.currentTarget) shutBook() })
+
+// --- the dress-up room -------------------------------------------------------
+
+const maker = new Maker(stage, { items: () => finds.items, tap: play.tap, turn: play.turn, magic: play.spotted, changed: keepLook })
+function dressUp(kind: number) {
+  maker.open(kind, lookOf(kind) ?? (kind >= PERSON ? { ...anyone(Math.random, [], true), hat: 0, eyes: 0, neck: 0, back: 0 } : {}))
+  $('#tuck').hidden = !herd.all.some((c) => c.kind === kind)
+  show('maker')
+  $('#ready').focus({ preventScroll: true })
+}
+/** Every choice is kept at once, so nothing is lost however they leave. */
+function keepLook() {
+  const { kind, look } = maker
+  if (kind >= PERSON) people()[kind - PERSON] = look
+  else (shelf.wear ??= {})[kind] = look
+  writeChild(child, shelf)
+}
+function closeMaker(to: 'world' | 'book') {
+  if (lookOf(maker.kind)) stage.dress(maker.kind, lookOf(maker.kind))
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  if (to === 'book') return people().length || reading === 'creatures' ? openBook() : show('world')
+  show('world')
+  stage.invalidate()
+}
+$('#ready').addEventListener('click', () => {
+  const { kind } = maker
+  if (kind >= PERSON) keepLook()
+  closeMaker('world')
+  if (!herd.all.some((c) => c.kind === kind)) { herd.focus = stage.focus; herd.add(kind, performance.now()); saveSoon() }
+  const c = herd.all.find((o) => o.kind === kind)!
+  stage.bringIntoView(c.at)
+  pet(kind)
+})
+$('#tuck').addEventListener('click', () => { play.undo(); herd.remove(maker.kind); saveSoon(); closeMaker('book') })
+$('#unmake').addEventListener('click', () => { play.tap(); closeMaker('book') })
 
 // --- layers, tucked away behind a button -------------------------------------
 
@@ -590,6 +715,15 @@ $('#out').addEventListener('click', () => stage.zoom(1 / 1.3))
 $('#turn').addEventListener('click', () => { play.turn(); turn(1) })
 function turn(q: number) { stage.setFrame(null); stage.turn(q); showSpin(); if (cursor) showCursor() }
 
+/** Back to what they built. Already there, or nothing built yet: out to see the whole world. */
+function find() {
+  play.turn()
+  const heart = world.homestead(), eye = stage.focus
+  stage.setFrame(null)
+  stage.fly(heart && (Math.hypot(heart.x - eye.x, heart.z - eye.z) > 4 || stage.far) ? heart : null)
+}
+$('#find').addEventListener('click', find)
+
 const speaker = $('#sound')
 try { sound.muted = localStorage.getItem('brickendale.muted') === '1' } catch { /* default to on */ }
 speaker.setAttribute('aria-pressed', String(!sound.muted))
@@ -626,7 +760,15 @@ function move(arrow: number) {
     cursor.x = Math.min(world.w - 1, Math.max(0, cursor.x + dx))
     cursor.z = Math.min(world.d - 1, Math.max(0, cursor.z + dz))
   }
+  if (cursor) { const c = cursorCell()!; carryTo(KEYS_HAND, { ...cursor, y: world.surface(cursor.x, cursor.z) + 1 }); if (holds.has(KEYS_HAND)) stage.bringIntoView(c) }
   showCursor()
+}
+/** Picks up whoever is at the cursor, or puts them down. */
+function handle() {
+  if (holds.has(KEYS_HAND)) return letGo(KEYS_HAND)
+  const c = cursor && herd.all.find((o) => !o.held && o.at.x === cursor!.x && o.at.z === cursor!.z)
+  if (c) lift(KEYS_HAND, c)
+  else play.no()
 }
 function act(how: 'dig' | 'place' | 'use') {
   if (!cursor) return move(0)
@@ -653,7 +795,7 @@ const KEYS: Record<string, () => void> = {
   d: () => pick(DIG), 0: () => pick(DIG), ',': () => step(-1), '.': () => step(1),
   t: () => { const open = tabs.filter((b) => !b.hidden); open[(open.findIndex((b) => b.ariaPressed === 'true') + 1) % open.length].click() },
   '+': () => stage.zoom(1.3), '=': () => stage.zoom(1.3), '-': () => stage.zoom(1 / 1.3),
-  q: () => turn(-1), e: () => turn(1), c: openBook, h: goHome, u: undo, n: () => setNight(!stage.night), m: () => speaker.click(), l: () => $('#peel').click(),
+  q: () => turn(-1), e: () => turn(1), c: () => openBook('creatures'), p: () => $('#folk').click(), g: handle, w: find, h: goHome, u: undo, n: () => setNight(!stage.night), m: () => speaker.click(), l: () => $('#peel').click(),
   PageUp: layerUp, PageDown: layerDown, ']': layerUp, '[': layerDown,
 }
 for (let i = 1; i <= 9; i++) KEYS[i] = () => { const block = choices()[i - 1]; if (block) pick(block) }
@@ -663,6 +805,7 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (screen === 'worlds' && e.key === 'Escape') return showPicker()
   if (screen === 'book' && e.key === 'Escape') return shutBook()
+  if (screen === 'maker' && e.key === 'Escape') return closeMaker('book')
   if (screen !== 'world') return // the other screens are plain buttons
   if (e.key in ARROWS) {
     if (document.activeElement === gauge && e.key === 'ArrowUp') layerUp()
@@ -688,14 +831,15 @@ document.addEventListener('click', (e) => {
 // Creatures and sparkles wake the renderer only when something is about to move.
 let nextHint = 0
 setInterval(() => {
-  if (document.hidden || screen === 'picker' || screen === 'worlds') return
+  if (document.hidden || screen === 'picker' || screen === 'worlds' || screen === 'maker') return
   const now = performance.now()
   if (screen === 'world' && now > nextHint) {
     nextHint = now + 3200
-    const c = hint(world, Math.random)
+    const c = hint(world, Math.random, (at) => stage.sees(at))
     if (c && c.y <= world.cut) stage.twinkle(c)
   }
   if (screen === 'world' && (clock += 0.2) > (stage.night ? NIGHT : DAY)) setNight(!stage.night)
+  herd.focus = stage.focus
   if (herd.stirring(now)) stage.invalidate()
 }, 200)
 
@@ -704,8 +848,8 @@ showPicker()
 
 if (import.meta.env.DEV) {
   const plain = () => {
-    child = 0; shelf = { v: 2, finds: { creatures: [], items: [], dry: 0 }, worlds: [] }; finds = shelf.finds; theme = 'meadow'; place = 0
+    child = 0; shelf = { v: 2, finds: { creatures: [], items: [], dry: 0 }, worlds: [] }; finds = shelf.finds; dressed = -1; dressEveryone(); theme = 'meadow'; place = 0
     meadow(world); arrive([])
   }
-  Object.assign(window, { game: { world, stage, herd, finds: () => finds, plain, inView, sharp: (on: boolean) => { stage.detail = on ? 2 : 0.25; stage.resize() } } })
+  Object.assign(window, { game: { world, stage, herd, finds: () => finds, shelf: () => shelf, cursor: () => cursor, plain, inView, sharp: (on: boolean) => { stage.detail = on ? 2 : 0.25; stage.resize() } } })
 }

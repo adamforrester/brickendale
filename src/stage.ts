@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { BLOCKS, id, isCube } from './blocks'
+import { BLOCKS, id, isCube, isTreasure } from './blocks'
 import { CREATURES } from './creatures'
-import type { Herd } from './herd'
-import { creatureGeometry, SHAPES } from './models'
+import type { Critter, Herd } from './herd'
+import { SHAPES } from './models'
+import { clothing, creatureIn, personIn, type Pose } from './people'
 import type { Reveal } from './reveal'
+import { PERSON, RARE, RARE_FROM, type Look } from './wear'
 import { OPEN, type Cell, type World } from './world'
 
 const TILT = Math.atan(1 / Math.SQRT2) // true isometric
@@ -103,9 +105,13 @@ class BlockMesh extends THREE.InstancedMesh {
     a.aTop.setXYZ(slot, ...rgb(def.top)); a.aBody.setXYZ(slot, ...rgb(def.body))
     a.aInfo.setXY(slot, def.pattern, seed)
   }
+  /** Sends only the blocks in use: the arrays have room for a completely full world. */
   upload() {
-    this.instanceMatrix.needsUpdate = true
-    for (const name of ['aTop', 'aBody', 'aInfo']) this.geometry.attributes[name].needsUpdate = true
+    for (const a of [this.instanceMatrix, ...['aTop', 'aBody', 'aInfo'].map((name) => this.geometry.attributes[name] as THREE.InstancedBufferAttribute)]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(0, this.count * a.itemSize)
+      a.needsUpdate = true
+    }
   }
 }
 
@@ -166,7 +172,8 @@ export class Stage {
   private material = blockMaterial()
   private paint = new THREE.MeshLambertMaterial({ vertexColors: true })
   private furniture = new Furniture(this.scene, this.paint)
-  private critters: { body: THREE.Mesh; shade: THREE.Mesh; awake: THREE.BufferGeometry; sleepy: THREE.BufferGeometry }[] = []
+  private critters = new Map<number, { body: THREE.Mesh; shade: THREE.Mesh; poses: Record<Pose, THREE.BufferGeometry> }>()
+  private solid: Uint8Array
   private sky = new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75)
   private glow: THREE.InstancedMesh
   private table: THREE.Mesh
@@ -179,7 +186,7 @@ export class Stage {
   private glide: THREE.Vector3 | null = null
   private yaw = Math.PI / 4
   private yawGoal = Math.PI / 4
-  private shadowYaw = NaN
+  private lit = '' // where the shadows were last drawn for
   private ppu = 30 // screen pixels per world unit
   private width = 1
   private height = 1
@@ -197,6 +204,7 @@ export class Stage {
     this.renderer.shadowMap.autoUpdate = false // redrawn only when blocks or the light move
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
+    this.solid = new Uint8Array(world.cells.length)
     this.box = new RoundedBoxGeometry(1, 1, 1, 1, 0.075)
     this.blocks = new BlockMesh(this.box, this.material, world.cells.length)
     this.blocks.castShadow = this.blocks.receiveShadow = true
@@ -219,24 +227,15 @@ export class Stage {
     this.sun.shadow.mapSize.set(2048, 2048)
     this.sun.shadow.normalBias = 0.04
     this.sun.shadow.bias = -0.0004
-    Object.assign(this.sun.shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 1, far: 110 })
-    this.sun.target.position.set(world.w / 2, 4, world.d / 2)
+    Object.assign(this.sun.shadow.camera, { near: 1, far: 170 })
     this.scene.add(this.sun, this.sun.target)
 
-    const table = this.table = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ color: 0x7a3d10, opacity: 0.2 }))
+    const table = this.table = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.ShadowMaterial({ color: 0x7a3d10, opacity: 0.2 }))
     table.rotation.x = -Math.PI / 2
     table.receiveShadow = true
     this.scene.add(table)
 
-    const disc = new THREE.CircleGeometry(0.3, 20).rotateX(-Math.PI / 2)
-    const dim = new THREE.MeshBasicMaterial({ color: 0x2a3a10, transparent: true, opacity: 0.22, depthWrite: false })
-    for (const def of CREATURES) {
-      const body = new THREE.Mesh(creatureGeometry(def.name), this.paint), shade = new THREE.Mesh(disc, dim)
-      body.receiveShadow = true
-      body.visible = shade.visible = false
-      this.scene.add(body, shade)
-      this.critters.push({ body, shade, awake: body.geometry, sleepy: creatureGeometry(def.name, true) })
-    }
+    CREATURES.forEach((_, kind) => this.dress(kind))
 
     const frame = frameGeometry(0.07)
     const solid = new THREE.Mesh(frame, new THREE.MeshBasicMaterial({ color: 0xffffff }))
@@ -250,8 +249,58 @@ export class Stage {
     canvas.addEventListener('webglcontextrestored', () => this.invalidate())
   }
 
-  /** A lone block or furniture piece, standing on the origin. */
+  private disc = new THREE.CircleGeometry(0.3, 20).rotateX(-Math.PI / 2)
+  private dim = new THREE.MeshBasicMaterial({ color: 0x2a3a10, transparent: true, opacity: 0.22, depthWrite: false })
+  /** Makes a creature or person, or changes what they look like. */
+  dress(kind: number, look?: Look) {
+    const make = (pose: Pose) => kind >= PERSON ? personIn(look ?? {}, pose) : creatureIn(CREATURES[kind].name, look, pose === 'lie' || pose === 'doze')
+    const stand = make('stand'), doze = make('doze')
+    const poses = { stand, doze, sit: kind >= PERSON ? make('sit') : stand, lie: kind >= PERSON ? make('lie') : doze }
+    const old = this.critters.get(kind)
+    if (old) {
+      new Set(Object.values(old.poses)).forEach((g) => g.dispose())
+      old.poses = poses
+      old.body.geometry = stand
+      return
+    }
+    const body = new THREE.Mesh(stand, this.paint), shade = new THREE.Mesh(this.disc, this.dim)
+    body.receiveShadow = true
+    body.visible = shade.visible = false
+    this.scene.add(body, shade)
+    this.critters.set(kind, { body, shade, poses })
+  }
+
+  /** Pictures of characters, for the book and the maker. `turn` is in quarter turns; `close` shows just the head. */
+  portraits(list: { kind: number; look?: Look; turn?: number; close?: boolean }[], size: number) {
+    const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(0xfff3dc, 2.5)
+    sun.position.set(-0.45, 1.5, 1.6)
+    scene.add(sun, new THREE.HemisphereLight(0xffffff, 0xd8b48a, 1.75))
+    const camera = new THREE.OrthographicCamera(-0.86, 0.86, 0.86, -0.86, 0.1, 20)
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(size, size, false)
+    const out = list.map(({ kind, look, turn = 0, close }) => {
+      const person = kind >= PERSON
+      const mesh = new THREE.Mesh(person ? personIn(look ?? {}) : creatureIn(CREATURES[kind].name, look), this.paint)
+      mesh.rotation.y = turn * Math.PI / 2
+      const tall = [3, 6, 9, 10, 11].includes(look?.hat ?? 0) || look?.back === 3
+      const middle = person ? (close ? 0.74 : tall ? 0.66 : 0.51) : tall ? 0.66 : 0.52
+      camera.position.set(1.7, middle + 1.1, 5)
+      camera.lookAt(0, middle, 0)
+      camera.zoom = person && close ? 1.6 : tall ? 1.08 : 1.38
+      camera.updateProjectionMatrix()
+      scene.add(mesh)
+      this.renderer.render(scene, camera)
+      scene.remove(mesh)
+      mesh.geometry.dispose()
+      return this.canvas.toDataURL()
+    })
+    this.resize()
+    return out
+  }
+
+  /** A lone block, piece of furniture or find, standing on the origin. */
   piece(block: number): THREE.Object3D {
+    if (block >= RARE_FROM) return new THREE.Mesh(clothing(RARE[block - RARE_FROM].slot, RARE[block - RARE_FROM].n), this.paint)
     const def = BLOCKS[block - 1]
     if (def.shape) return new THREE.Mesh(SHAPES[def.shape === 'fence' ? 'fencePicture' : def.shape](), this.paint)
     const mesh = new BlockMesh(this.box, this.material, 1)
@@ -261,7 +310,7 @@ export class Stage {
     mesh.upload()
     return mesh
   }
-  creature(kind: number): THREE.Object3D { return new THREE.Mesh(this.critters[kind].awake, this.paint) }
+  creature(kind: number): THREE.Object3D { return new THREE.Mesh(this.critters.get(kind)!.poses.stand, this.paint) }
 
   /** Draws the pictures for the tray and the creature book from the real models, so they always match. */
   icons(size = 144) {
@@ -318,10 +367,11 @@ export class Stage {
   }
 
   /** A small picture of the world for the world picker. */
-  snapshot(backdrop: string) {
+  snapshot(backdrop: string, at: Cell | null) {
     const w = 360, h = 270, keep = { target: this.target.clone(), ppu: this.ppu, yaw: this.yaw, dark: this.dark, width: this.width, height: this.height, frame: this.frame.visible }
-    this.width = w; this.height = h; this.ppu = 9.4; this.yaw = Math.PI / 4; this.dark = 0
-    this.target.set(this.world.w / 2, 4, this.world.d / 2)
+    this.width = w; this.height = h; this.ppu = this.world.w > 24 ? (at ? 11 : 5.2) : 9.4; this.yaw = Math.PI / 4; this.dark = 0
+    if (at && this.world.w > 24) this.target.set(at.x + 0.5, at.y, at.z + 0.5)
+    else this.target.set(this.world.w / 2, 4, this.world.d / 2)
     this.frame.visible = false
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(w, h, false)
@@ -341,12 +391,14 @@ export class Stage {
     return flat.toDataURL('image/jpeg', 0.8)
   }
 
-  /** Back to the starting view, for opening a world. */
-  home() {
+  /** Back to the starting view, for opening a world, looking at wherever they built last. */
+  home(at: Cell | null = null) {
     this.target.set(this.world.w / 2, 5, this.world.d / 2)
+    if (at && this.world.w > 24) this.target.set(at.x + 0.5, at.y, at.z + 0.5)
+    this.zoomGoal = 0
     this.yaw = this.yawGoal = Math.PI / 4
     this.glide = null
-    this.ppu = Math.max(30, this.fitAll())
+    this.ppu = this.startZoom()
     this.anims.clear()
     this.crumbs = []
     this.dark = this.night ? 1 : 0
@@ -359,12 +411,34 @@ export class Stage {
     this.height = Math.max(1, this.canvas.clientHeight)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail))
     this.renderer.setSize(this.width, this.height, false)
-    this.ppu = first ? Math.max(30, this.fitAll()) : this.clampZoom(this.ppu)
+    this.ppu = first ? this.startZoom() : this.clampZoom(this.ppu)
     this.invalidate()
   }
 
-  private fitAll() { return Math.min(this.width / 37, this.height / 31) }
+  /** Zoom that just fits the whole world on screen. */
+  private fitAll() {
+    const across = (this.world.w + this.world.d) * Math.SQRT1_2
+    return Math.min(this.width / (across + 3), this.height / (across * 0.577 + 11.4))
+  }
+  private startZoom() { return Math.max(30, Math.min(this.width / 37, this.height / 31)) }
   private clampZoom(ppu: number) { return Math.min(MAX_PPU, Math.max(Math.min(this.fitAll(), 30), ppu)) }
+
+  private zoomGoal = 0
+  /** Glides to a place at a comfortable zoom, or out to see everything. */
+  fly(to: Cell | null) {
+    this.glide = to ? new THREE.Vector3(to.x + 0.5, to.y, to.z + 0.5) : new THREE.Vector3(this.world.w / 2, 5, this.world.d / 2)
+    this.zoomGoal = to ? Math.max(this.startZoom(), 38) : this.clampZoom(this.fitAll())
+    if (this.calm.matches) { this.target.copy(this.glide); this.ppu = this.zoomGoal; this.glide = null; this.zoomGoal = 0 }
+    this.invalidate()
+  }
+  /** Zoomed out further than a comfortable building view? */
+  get far() { return this.ppu < this.startZoom() * 0.75 }
+  get focus(): Cell { return { x: this.target.x, y: this.target.y, z: this.target.z } }
+  /** Is a cell comfortably on screen? */
+  sees(c: Cell) {
+    const s = this.project({ x: c.x + 0.5, y: c.y + 0.5, z: c.z + 0.5 })
+    return s.x > 40 && s.x < this.width - 40 && s.y > 40 && s.y < this.height - 110
+  }
 
   /** Rebuilds the visible blocks. Fully buried ones are skipped. */
   rebuild() {
@@ -373,6 +447,11 @@ export class Stage {
     this.slots.clear()
     this.furniture.begin()
     let n = 0, lit = 0
+    // A solid block is one that hides whatever is behind it. Worked out once, because buried() asks 26 times per block.
+    w.cells.forEach((block, i) => {
+      const y = Math.floor(i / (w.w * w.d))
+      this.solid[i] = block && y <= w.cut && (isCube(block) || (isTreasure(block) && isCube(w.shown(i % w.w, y, Math.floor(i / w.w) % w.d)))) ? 1 : 0
+    })
     for (let y = 0; y <= w.cut; y++) for (let z = 0; z < w.d; z++) for (let x = 0; x < w.w; x++) {
       if (!w.get(x, y, z)) continue
       const block = w.shown(x, y, z), at = { x, y, z }, def = BLOCKS[block - 1]
@@ -407,11 +486,11 @@ export class Stage {
 
   /** Diagonals count too: a block can peek through the gap between its neighbours' rounded edges. */
   private buried(x: number, y: number, z: number) {
-    for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      if (y + dy < 0) continue
-      const block = this.world.get(x + dx, y + dy, z + dz)
-      if (!block || y + dy > this.world.cut) return false
-      if (!isCube(block) && !isCube(this.world.shown(x + dx, y + dy, z + dz))) return false
+    const { w, d, h } = this.world
+    if (!x || !z || x === w - 1 || z === d - 1 || y === h - 1) return false
+    const i = this.world.index(x, y, z)
+    for (let dy = y ? -1 : 0; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!this.solid[i + dx + w * (dz + d * dy)]) return false
     }
     return true
   }
@@ -455,6 +534,7 @@ export class Stage {
   /** Moves the world with the finger. */
   pan(dx: number, dy: number) {
     this.glide = null
+    this.zoomGoal = 0
     this.target.addScaledVector(this.right(), -dx / this.ppu)
     this.target.addScaledVector(this.away(), dy / this.ppu / Math.sin(TILT))
     this.keepInWorld(this.target)
@@ -463,6 +543,7 @@ export class Stage {
 
   /** Zooms while keeping the point under (x, y) still. */
   zoom(factor: number, x = this.width / 2, y = this.height / 2) {
+    this.zoomGoal = 0
     const next = this.clampZoom(this.ppu * factor)
     const shift = 1 / this.ppu - 1 / next
     this.target.addScaledVector(this.right(), (x - this.width / 2) * shift)
@@ -554,6 +635,11 @@ export class Stage {
       if (this.target.distanceTo(this.glide) < 0.02) this.glide = null
       busy = true
     }
+    if (this.zoomGoal) {
+      this.ppu *= Math.pow(this.zoomGoal / this.ppu, 1 - Math.exp(-dt * 7))
+      if (Math.abs(this.zoomGoal / this.ppu - 1) < 0.004) { this.ppu = this.zoomGoal; this.zoomGoal = 0 }
+      busy = true
+    }
 
     const m = new THREE.Matrix4(), scale = new THREE.Vector3(), pos = new THREE.Vector3(), still = new THREE.Quaternion()
     const spin = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
@@ -572,6 +658,7 @@ export class Stage {
         pos.y -= (1 - scale.y) * s.lift
       } else if (k < 1) pos.addScaledVector(this.right(), Math.sin(k * 22) * 0.09 * (1 - k))
       s.mesh.setMatrixAt(s.slot, m.compose(pos, spin.setFromAxisAngle(up, s.turn * Math.PI / 2), scale))
+      s.mesh.instanceMatrix.addUpdateRange(s.slot * 16, 16)
       s.mesh.instanceMatrix.needsUpdate = true
       this.renderer.shadowMap.needsUpdate = true
       busy = true
@@ -595,29 +682,46 @@ export class Stage {
     if (busy || this.reveal) this.invalidate()
   }
 
+  private pose(c: Critter): Pose {
+    const seat = c.held || c.length ? null : this.herd.seat(c)
+    return c.asleep ? (seat === 'bed' ? 'lie' : 'doze') : seat === 'chair' ? 'sit' : 'stand'
+  }
   private poseHerd(now: number) {
-    for (const { body, shade } of this.critters) body.visible = shade.visible = false
+    for (const { body, shade } of this.critters.values()) body.visible = shade.visible = false
     for (const c of this.herd.all) {
-      if (c.at.y > this.world.cut + 1) continue
-      const { body, shade, awake, sleepy } = this.critters[c.kind], p = this.herd.where(c, now)
-      body.geometry = c.asleep ? sleepy : awake
+      const rig = this.critters.get(c.kind)
+      if (!rig || (c.at.y > this.world.cut + 1 && !c.held)) continue
+      const { body, shade } = rig, p = this.herd.where(c, now), pose = this.pose(c)
+      body.geometry = rig.poses[pose]
       const k = c.length ? Math.min(1, Math.max(0, (now - c.start) / c.length)) : 0
-      const stretch = this.calm.matches ? 0 : Math.sin(k * Math.PI) * 0.12
-      body.visible = shade.visible = true
+      const stretch = this.calm.matches ? 0 : c.held ? 0.08 : Math.sin(k * Math.PI) * 0.12
+      body.visible = true
+      shade.visible = pose === 'stand' || pose === 'doze'
       body.position.set(p.x, p.y, p.z)
       body.rotation.y = c.facing
-      const snug = c.asleep ? 0.12 : 0
-      body.scale.set(1.1 - stretch / 2 + snug / 2, 1.1 + stretch - snug, 1.1 - stretch / 2)
-      shade.position.set(p.x, Math.min(p.y, k < 0.5 ? c.from.y : c.at.y) + 0.02, p.z)
+      const snug = c.asleep && c.kind < PERSON ? 0.12 : 0, size = c.kind < PERSON ? 1.1 : 1.04
+      body.scale.set(size - stretch / 2 + snug / 2, size + stretch - snug, size - stretch / 2)
+      shade.scale.setScalar(c.held ? 1.6 : 1) // shows where they would land
+      shade.position.set(p.x, c.held ? p.y - 0.38 : Math.min(p.y, k < 0.5 ? c.from.y : c.at.y) + 0.02, p.z)
     }
   }
 
   private render(withReveal: boolean) {
     this.place(this.camera, this.yaw)
     // The light stays over the player's left shoulder, as if turning a toy on a table.
-    this.sun.position.set(-0.75, 1.5, 0.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(32).add(this.sun.target.position)
-    if (this.yaw !== this.shadowYaw) this.renderer.shadowMap.needsUpdate = true
-    this.shadowYaw = this.yaw
+    // Shadows cover what is on screen, in steps, so they stay sharp close up and are rarely redrawn while panning.
+    const { w, d } = this.world, whole = (w + d) * Math.SQRT1_2 / 2 + 7
+    const seen = Math.hypot(this.width / 2 / this.ppu, this.height / 2 / this.ppu / Math.sin(TILT)) + 4
+    const reach = [18, 26, 34].find((r) => r >= seen && r < whole) ?? whole, step = (v: number, size: number) => reach === whole ? size / 2 : Math.round(v / 4) * 4
+    this.sun.target.position.set(step(this.target.x, w), 4, step(this.target.z, d))
+    this.sun.position.set(-0.75, 1.5, 0.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(46).add(this.sun.target.position)
+    const lit = [this.yaw, reach, this.sun.target.position.x, this.sun.target.position.z].join()
+    if (lit !== this.lit) {
+      Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach })
+      this.sun.shadow.camera.updateProjectionMatrix()
+      this.renderer.shadowMap.needsUpdate = true
+      this.lit = lit
+    }
     const n = this.dark
     this.sun.intensity = 2.5 - 1.95 * n
     this.sun.color.setRGB(1 - 0.45 * n, 0.9 - 0.25 * n, 0.72 + 0.28 * n)

@@ -3,8 +3,8 @@ import { BLOCKS, id, LAVA, SURPRISE } from '../src/blocks'
 import { fit, raise, surprise, surpriseAt } from '../src/buildings'
 import { Herd } from '../src/herd'
 import { History } from '../src/history'
-import { landscape, meadow, THEMES } from '../src/land'
-import { pack, readChild, readWorld, writeWorld } from '../src/save'
+import { grown, landscape, meadow, THEMES } from '../src/land'
+import { openWorld, pack, readChild, readWorld, writeWorld } from '../src/save'
 import { OPEN, PLACED, seeded, World } from '../src/world'
 
 const flat = () => {
@@ -31,6 +31,31 @@ describe('landscapes', () => {
       expect(open).toBeGreaterThan(120)
     }
     expect(seen.size).toBe(160)
+  })
+  it('fill a big world with something on every side', () => {
+    for (const theme of THEMES) for (let seed = 1; seed <= 8; seed++) {
+      const w = landscape(new World(48), theme, seed)
+      expect(w.highest()).toBeLessThan(w.h)
+      for (const [x0, z0] of [[0, 0], [24, 0], [0, 24], [24, 24]]) {
+        const heights = new Set<number>(), kinds = new Set<number>()
+        for (let x = x0; x < x0 + 24; x++) for (let z = z0; z < z0 + 24; z++) { const y = w.surface(x, z); expect(y).toBeGreaterThan(1); heights.add(y); kinds.add(w.get(x, y, z)) }
+        expect(heights.size + kinds.size, `${theme} ${seed}`).toBeGreaterThan(2)
+      }
+    }
+  })
+  it('grow round an old world without changing a block of it, and without a cliff', () => {
+    for (const theme of THEMES) for (let seed = 1; seed <= 12; seed++) {
+      const old = landscape(new World(), theme, seed)
+      for (const [x, z] of [[0, 5], [23, 9], [12, 23]]) old.place({ x, y: old.surface(x, z) + 1, z }, id('Red'), 2)
+      const w = grown(old, new World(48), theme, seed + 100)
+      for (let x = 0; x < 24; x++) for (let y = 0; y < 16; y++) for (let z = 0; z < 24; z++) {
+        if (w.get(x + 12, y, z + 12) !== old.get(x, y, z) || w.metaAt({ x: x + 12, y, z: z + 12 }) !== old.metaAt({ x, y, z })) throw Error(`${theme} ${seed} changed`)
+      }
+      for (let x = 0; x < 48; x++) for (let z = 0; z < 48; z++) expect(w.surface(x, z)).toBeGreaterThan(1)
+      let steep = 0
+      for (let i = 0; i < 24; i++) if (Math.abs(w.surface(11, 12 + i) - w.surface(10, 12 + i)) > 2) steep++
+      expect(steep).toBeLessThan(6)
+    }
   })
 })
 
@@ -98,6 +123,21 @@ describe('creatures', () => {
     live(h, 0, 240, () => { if (c.at.y === 2) sat = true })
     expect(sat).toBe(true)
   })
+  it('stay where a child puts them: sitting on a chair, napping on a bed, then up again', () => {
+    const w = flat(), h = new Herd(w, seeded(5), () => false), c = h.add(0, 0, { x: 12, y: 1, z: 12 })
+    w.place({ x: 5, y: 1, z: 5 }, id('Chair'), 1); w.place({ x: 8, y: 1, z: 5 }, id('Bed'), 2)
+    h.lift(c, 100)
+    live(h, 100, 5, () => expect(c.held).not.toBeNull())
+    h.drop(c, h.landing(c, { x: 5, y: 6, z: 5 })!, 6000)
+    live(h, 6000, 10, () => expect(h.seat(c)).toBe('chair'))
+    expect(c.facing).toBeCloseTo(Math.PI / 2)
+    h.lift(c, 17000); h.drop(c, h.landing(c, { x: 8, y: 2, z: 5 })!, 17000)
+    live(h, 17000, 10, () => expect(c.asleep && h.seat(c) === 'bed').toBe(true))
+    live(h, 27000, 20)
+    expect(c.asleep).toBe(false)
+    const other = h.add(1, 47000, { x: 15, y: 1, z: 15 })
+    expect(h.landing(c, { x: 15, y: 1, z: 15 })).not.toEqual(other.at)
+  })
   it('never stand on lava or inside walls, in any world, day or night', () => {
     for (const theme of THEMES) {
       const w = landscape(new World(), theme, 7), h = new Herd(w, seeded(7), () => false)
@@ -144,8 +184,18 @@ describe('saves', () => {
     expect(store.has('brickendale.world.1')).toBe(true)
     expect(readChild(0).worlds).toEqual([])
   })
+  it('open at the size they were saved, and refuse damage', () => {
+    for (const size of [24, 48]) {
+      const w = landscape(new World(size), 'ocean', 5)
+      writeWorld(0, 1, w, { theme: 'ocean', out: [], picture: '' })
+      const back = openWorld(readWorld(0, 1)!, 48)!
+      expect(back.w).toBe(size); expect(back.cells).toEqual(w.cells); expect(back.meta).toEqual(w.meta)
+    }
+    expect(openWorld({ ...readWorld(0, 1)!, cells: '!!' }, 48)).toBeNull()
+    expect(openWorld({ ...readWorld(0, 1)!, cells: pack(new Uint8Array(9)) }, 48)).toBeNull()
+  })
   it('a full shelf for three children fits in a browser', () => {
-    const w = landscape(new World(), 'snow', 3)
+    const w = landscape(new World(48), 'snow', 3)
     writeWorld(0, 0, w, { theme: 'snow', out: [], picture: 'x'.repeat(22000) })
     const bytes = [...store.values()].join('').length
     expect(bytes * 24 * 3).toBeLessThan(5_000_000)

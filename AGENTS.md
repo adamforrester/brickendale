@@ -6,7 +6,7 @@ A calm, kid-safe block-building sandbox for ages 4-10. Read this and `PROGRESS.m
 Build, dig, discover something exciting, build around it, feel it's yours, save, come back.
 - **Discovery is the hook.** Every new world has guaranteed buried treasure (gems, dinosaur bones, creature eggs, secret rooms, magic seeds, chests). A child must never dig for long and find nothing.
 - **Companions** hatch from found eggs and live in the world on their own. The player never controls them.
-- **Avatar** is a poseable figurine placed in the world like a doll, not a character you steer.
+- **People** are made in the dress-up room and live in the world like the creatures. Children pick anyone up and put them down like a doll, but never steer them. The creator confirmed this.
 - **Four worlds:** Meadow, Ocean Floor, Volcano Island, Snow Mountains.
 - **Day and night:** slow and automatic, plus a sun/moon button.
 
@@ -26,6 +26,7 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - `src/stage.ts` three.js rendering and camera. Block patterns are drawn in the shader; there are no textures.
 - `src/land.ts` random landscapes for the four themes. `src/buildings.ts` surprise buildings and fitting them in. `src/history.ts` undo.
 - `src/treasure.ts` burying, finding and opening treasure. `src/creatures.ts` who can hatch. `src/herd.ts` how they wander, sit and go to bed. `src/save.ts` saves.
+- `src/wear.ts` lists of looks and clothes (append only). `src/people.ts` people and clothing models. `src/maker.ts` the dress-up room.
 - `src/models.ts` every creature and furniture model, built in code. `src/reveal.ts` the opening moment. `src/sound.ts` synthesised sound.
 - `src/input.ts` mouse, touch and pinch. `src/main.ts` tools, layers, keyboard, wiring.
 
@@ -35,7 +36,7 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 ## Done means
 `npm test`, `npm run play` and `npm run build` pass, you have looked at the pictures in `test/shots/`, and `PROGRESS.md` is current.
 
-`npm run play 3` runs one scenario (0-7). Rendering is software-only and slow in a container.
+`npm run play 3` runs one scenario (0-10). Rendering is software-only and slow in a container.
 
 ## Decisions
 - **Rarity without the slot machine.** Kids love seeing whether a find is rare, so finds have 1-3 stars. But every find is new until the set is complete, nothing can be bought or missed, and nothing is timed.
@@ -44,9 +45,14 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - **Three children, each with a shelf of worlds.** A new world never replaces an old one and nothing in the game deletes one, so there is nothing to guard. Creatures and chest finds belong to the child and follow them into every world. Saves are in localStorage; keep old saves loading.
 - **Closed doors keep pets in by day.** At night creatures may open one to reach a bed, and close it behind them.
 - **Doors and windows line up with the wall they are put in**, or join the first wall to reach them. After that they stay as the child turns them. A turn button shows in the tray for any piece with a front; it turns the piece just placed.
+- **The world has edges.** It is big enough to explore, but the pin button always flies back to what the child built, or shows everything. An endless world would lose a small child's house.
+- **Old 24x24 worlds grow** new land on all sides when opened, and a copy of the small one is kept. `/?small` gives the play tests a small world.
+- **Creatures and people drift towards wherever the child is looking**, so nobody gets lost in a big world.
+- **A finger that starts on somebody picks them up**; anywhere else it drags the view.
+- **Basic clothes are all free.** Five special ones come from chests, shown as shadows until found.
 - **Every finger is its own tap**, so two children can build on one iPad. Only fingers that land together and move are a pinch.
 - **No online play yet.** Two iPads in one world would change the rules on multiplayer and on-device saves. The creator has to decide that first.
 - **Layers are behind a button.** Children didn't understand them in the main view.
 - **Real 3D, locked isometric camera**, instead of flat tiles. Kenney's Isometric Blocks (CC0) was the earlier choice, but fixed-angle pictures can't be turned to see behind a hill, and every later creature would need matching art.
-- **One instanced mesh, no chunks.** The world is a fixed 24x24x16 tabletop. `npm run play` checks the worst case. Revisit if worlds grow.
+- **One instanced mesh, no chunks.** The world is a fixed 48x48x16 tabletop. `npm run play` checks the worst case. Revisit if worlds grow.
 - **Layers above the cut are untouchable.** Building above it lifts the view so new blocks are never invisible.

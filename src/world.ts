@@ -24,7 +24,7 @@ export class World {
   readonly meta: Uint8Array
   cut: number
 
-  constructor(readonly w = 24, readonly h = 16, readonly d = 24) {
+  constructor(readonly w = 24, readonly h = 16, readonly d = w) {
     this.cells = new Uint8Array(w * h * d)
     this.meta = new Uint8Array(w * h * d)
     this.cut = h - 1
@@ -76,6 +76,25 @@ export class World {
     const layer = this.w * this.d
     for (let i = this.cells.length - 1; i >= 0; i--) if (this.cells[i]) return Math.floor(i / layer)
     return 0
+  }
+
+  /** The middle of the busiest place somebody has built, or null in an untouched world. */
+  homestead(): Cell | null {
+    const { w, d } = this, size = 4, across = Math.ceil(w / size), counts = new Map<number, number>()
+    this.meta.forEach((m, i) => {
+      if (!(m & PLACED) || !this.cells[i]) return
+      const spot = Math.floor((i % w) / size) + across * Math.floor((Math.floor(i / w) % d) / size)
+      counts.set(spot, (counts.get(spot) ?? 0) + 1)
+    })
+    let best = -1, most = 0
+    for (const [spot] of counts) {
+      let n = 0
+      for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) n += (dx || dz ? 0.6 : 1) * (counts.get(spot + dx + dz * across) ?? 0)
+      if (n > most) { most = n; best = spot }
+    }
+    if (best < 0) return null
+    const x = Math.min(w - 1, (best % across) * size + 2), z = Math.min(d - 1, Math.floor(best / across) * size + 2)
+    return { x, y: Math.max(1, this.surface(x, z)), z }
   }
 
   /** Most common block in each layer, for the layer picker. */

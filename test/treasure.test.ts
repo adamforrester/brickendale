@@ -4,6 +4,7 @@ import { CREATURES } from '../src/creatures'
 import { pack, unpack } from '../src/save'
 import { dug, HIDDEN, isNatural, open, PATIENCE, stock, warmth, type Finds } from '../src/treasure'
 import { landscape, meadow, THEMES } from '../src/land'
+import { RARE } from '../src/wear'
 import { seeded, World } from '../src/world'
 
 const none = (): Finds => ({ creatures: [], items: [], dry: 0 })
@@ -67,7 +68,7 @@ describe('opening', () => {
     expect(new Set(finds.creatures).size).toBe(CREATURES.length)
     expect(open(EGG, finds, random).fresh).toBe(false)
     expect(finds.creatures.length).toBe(CREATURES.length)
-    const items = BLOCKS.filter((b) => b.tab === 'treasure').length
+    const items = BLOCKS.filter((b) => b.tab === 'treasure').length + RARE.length
     for (let i = 0; i < items; i++) expect(open(CHEST, finds, random).fresh).toBe(true)
   })
   it('rare really is rarer', () => {

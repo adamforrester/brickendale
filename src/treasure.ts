@@ -1,8 +1,11 @@
 import { BLOCKS, CHEST, EGG, id, isTreasure } from './blocks'
 import { CREATURES } from './creatures'
+import { RARE, RARE_FROM } from './wear'
 import { GROUND, PLACED, SIDES, type Cell, type Random, type World } from './world'
 
-export const HIDDEN = 14 // always this many buried, so a world never runs out
+export const HIDDEN = 14 // always this many buried in a small world, so it never runs out
+/** Bigger worlds hide more. */
+export const hidden = (w: World) => Math.round(HIDDEN * ((w.w * w.d) / 576) ** 0.7)
 export const PATIENCE = 6 // digs without a find before treasure comes to the child
 
 const SURFACE = [...GROUND, id('Grass'), id('Snow')]
@@ -26,24 +29,26 @@ function buried(world: World): Cell[] {
 
 /** Buries treasure just under natural ground until there is enough: never under something a child built. */
 export function stock(world: World, random: Random) {
-  let missing = HIDDEN - world.cells.reduce((n, b) => n + (isTreasure(b) ? 1 : 0), 0)
-  while (missing-- > 0) {
-    const others = buried(world)
-    const spots: Cell[] = []
-    for (let x = 1; x < world.w - 1; x++) for (let z = 1; z < world.d - 1; z++) {
-      let top = world.h - 1
-      while (top > 0 && !world.get(x, top, z)) top--
-      if (!natural(world, { x, y: top, z }, SURFACE)) continue
-      if (others.some((o) => Math.abs(o.x - x) + Math.abs(o.z - z) < 3)) continue
-      for (let y = Math.max(1, top - 4); y < top; y++) {
-        const c = { x, y, z }
-        if (natural(world, c, GROUND) && !world.exposed(x, y, z)) spots.push(c)
-      }
+  let missing = hidden(world) - world.cells.reduce((n, b) => n + (isTreasure(b) ? 1 : 0), 0)
+  if (missing <= 0) return
+  const others = buried(world)
+  let spots: Cell[] = []
+  for (let x = 1; x < world.w - 1; x++) for (let z = 1; z < world.d - 1; z++) {
+    let top = world.h - 1
+    while (top > 0 && !world.get(x, top, z)) top--
+    if (!natural(world, { x, y: top, z }, SURFACE)) continue
+    for (let y = Math.max(1, top - 4); y < top; y++) {
+      const c = { x, y, z }
+      if (natural(world, c, GROUND) && !world.exposed(x, y, z)) spots.push(c)
     }
-    if (!spots.length) return
+  }
+  const apart = (o: Cell) => { spots = spots.filter((s) => Math.abs(o.x - s.x) + Math.abs(o.z - s.z) >= 3) }
+  others.forEach(apart)
+  while (missing-- > 0 && spots.length) {
     const c = spots[Math.floor(random() * spots.length)]
     // Two eggs for every chest: creatures are the favourite.
     world.set(c.x, c.y, c.z, random() < 0.67 ? EGG : CHEST)
+    apart(c)
   }
 }
 
@@ -83,7 +88,8 @@ export function open(kind: number, finds: Finds, random: Random): Prize {
     return { creature: pick, ...rest }
   }
   const items = BLOCKS.flatMap((b, i) => (b.tab === 'treasure' ? [i + 1] : []))
-  const { pick, ...rest } = draw(items, finds.items, (n) => BLOCKS[n - 1].stars!)
+  RARE.forEach((_, i) => items.push(RARE_FROM + i))
+  const { pick, ...rest } = draw(items, finds.items, (n) => n >= RARE_FROM ? RARE[n - RARE_FROM].stars : BLOCKS[n - 1].stars!)
   return { item: pick, ...rest }
 }
 
@@ -93,8 +99,8 @@ export function warmth(world: World, c: Cell) {
   return near <= 2.3 ? 2 : near <= 4.2 ? 1 : 0
 }
 
-/** Somewhere worth sparkling: an unopened find if there is one, else the grass above a buried one. */
-export function hint(world: World, random: Random): Cell | null {
+/** Somewhere worth sparkling: an unopened find if there is one, else the grass above a buried one. Somewhere on screen if possible. */
+export function hint(world: World, random: Random, seen: (c: Cell) => boolean = () => true): Cell | null {
   const shown: Cell[] = [], above: Cell[] = []
   world.cells.forEach((block, i) => {
     if (!isTreasure(block)) return
@@ -104,6 +110,7 @@ export function hint(world: World, random: Random): Cell | null {
     while (top > 0 && !world.get(c.x, top, c.z)) top--
     if (natural(world, { x: c.x, y: top, z: c.z }, SURFACE)) above.push({ x: c.x, y: top + 1, z: c.z })
   })
-  const from = shown.length ? shown : above
+  const near = [shown.filter(seen), above.filter(seen), shown, above]
+  const from = near.find((list) => list.length) ?? []
   return from[Math.floor(random() * from.length)] ?? null
 }

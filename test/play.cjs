@@ -8,14 +8,14 @@ const ok=(n,c,x='')=>{if(!c)fails++;console.log(c?'ok  ':'FAIL',n,x)}
 ;(async()=>{
 const server = await (await import('vite')).createServer({ server: { port: +(process.env.PORT ?? 5198 + Number(process.argv[2] ?? 0)) }, logLevel: 'error' }); await server.listen()
 const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const open=async(o)=>{const p=await(await b.newContext(o)).newPage();let loads=0;p.on('framenavigated',()=>{if(++loads>(o.keepPicker?2:1))console.log('NOTE page loaded',loads,'times')});p.on('console',m=>m.type()==='error'&&ok('console error',false,m.text()));p.on('pageerror',e=>ok('page error',false,e.message));await p.goto('http://localhost:'+server.config.server.port);await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));if(o.keepPicker)return p;await p.evaluate(()=>game.plain());await p.waitForTimeout(1200);return p}
+const open=async(o)=>{const p=await(await b.newContext(o)).newPage();let loads=0;p.on('framenavigated',()=>{if(++loads>(o.keepPicker?2:1))console.log('NOTE page loaded',loads,'times')});p.on('console',m=>m.type()==='error'&&ok('console error',false,m.text()));p.on('pageerror',e=>ok('page error',false,e.message));await p.goto('http://localhost:'+server.config.server.port+(o.big||o.keepPicker?'':'/?small'));await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));if(o.keepPicker)return p;await p.evaluate(()=>game.plain());await p.waitForTimeout(1200);return p}
 const scr=(p,x,y,z)=>p.evaluate(([x,y,z])=>game.stage.project({x,y,z}),[x,y,z]);
 const state=(p)=>p.evaluate(()=>JSON.stringify({screen:document.body.dataset.screen,reveal:document.querySelector('#reveal').className,creatures:game.finds().creatures,items:game.finds().items,herd:game.herd.all.length}));
 // Tests run at low resolution; pictures are taken at full.
 const shot=async(p,name)=>{await p.evaluate(()=>game.sharp(true));await p.waitForTimeout(700);await p.screenshot({path:`${S}/${name}.png`});await p.evaluate(()=>game.sharp(false))}
 const get=(p,x,y,z)=>p.evaluate(([x,y,z])=>game.world.get(x,y,z),[x,y,z]);
 // A column whose whole top face is in plain sight, not just grazing past a treetop.
-const clear=(p,n)=>p.evaluate((n)=>{const{world:w,stage:g}=game;for(let i=n*29;i<n*29+400;i++){const x=6+(i*7)%13,z=6+Math.floor(i/13)%13,y=w.surface(x,z);
+const clear=(p,n)=>p.evaluate((n)=>{const{world:w,stage:g}=game;for(let i=n*29;i<n*29+400;i++){const e=(w.w-24)/2,x=e+6+(i*7)%13,z=e+6+Math.floor(i/13)%13,y=w.surface(x,z);
  if([[.2,.2],[.8,.2],[.2,.8],[.8,.8],[.5,.5]].every(([a,b])=>{const q=g.project({x:x+a,y:y+1,z:z+b});if(document.elementFromPoint(q.x,q.y)?.id!=='world')return false;const r=g.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);return h&&h.ny===1&&h.x===x&&h.z===z}))return{x,y,z}}throw Error('no clear spot')},n);
 const surf=(p,x,z)=>p.evaluate(([x,z])=>game.world.surface(x,z),[x,z]);
 const wait=(p)=>p.waitForFunction(()=>game.stage.yaw===game.stage.yawGoal);
@@ -78,11 +78,11 @@ const runs=[async()=>{ // mouse
 },async()=>{ // the whole treasure loop, from a brand-new world to coming back tomorrow
  const p=await open({viewport:{width:1180,height:820},keepPicker:true});
  await p.waitForTimeout(400);await shot(p,'picker-new');await p.click('#picker button:nth-child(2)');await shot(p,'shelf-new');await p.click('#fresh button:nth-child(1)');await p.waitForTimeout(600);
- ok('14 finds buried',await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b===30||b===31),0))===14);
+ ok('plenty of finds buried',await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b===30||b===31),0))===37);
  await p.click('#dig');
- const shown=()=>p.evaluate(()=>{const w=game.world;for(let y=0;y<16;y++)for(let z=0;z<24;z++)for(let x=0;x<24;x++)if([30,31].includes(w.shown(x,y,z)))return{x,y,z,b:w.get(x,y,z)};return null});
+ const shown=()=>p.evaluate(()=>{const w=game.world;for(let y=0;y<16;y++)for(let z=0;z<w.d;z++)for(let x=0;x<w.w;x++)if([30,31].includes(w.shown(x,y,z)))return{x,y,z,b:w.get(x,y,z)};return null});
  // Finds a spot whose top face really is what the mouse would hit, then digs like a child: near where they last dug.
- const target=(n)=>p.evaluate((n)=>{const{world:w,stage:s}=game;for(let i=n;i<n+400;i++){const x=5+(i*3)%14,z=5+Math.floor(i/14)%14,y=w.surface(x,z);if(![1,2,3,4,32,35].includes(w.get(x,y,z)))continue;const q=s.project({x:x+.5,y:y+1,z:z+.5});if(q.x<140||q.x>1040||q.y<120||q.y>620)continue;const r=s.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);if(h&&h.x===x&&h.y===y&&h.z===z)return q}},n);
+ const target=(n)=>p.evaluate((n)=>{const{world:w,stage:s}=game;for(let i=n;i<n+400;i++){const e=(w.w-24)/2,x=e+5+(i*3)%14,z=e+5+Math.floor(i/14)%14,y=w.surface(x,z);if(![1,2,3,4,32,35].includes(w.get(x,y,z)))continue;const q=s.project({x:x+.5,y:y+1,z:z+.5});if(q.x<140||q.x>1040||q.y<120||q.y>620)continue;const r=s.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);if(h&&h.x===x&&h.y===y&&h.z===z)return q}},n);
  let digs=0,f;while(!(f=await shown())&&digs<20){const q=await target(digs*3);await p.mouse.click(q.x,q.y);digs++}
  ok('a find within a few digs',!!f&&digs<=9,digs+' digs');
  await p.waitForTimeout(500);await shot(p,'spotted');
@@ -95,17 +95,19 @@ const runs=[async()=>{ // mouse
  ok('three taps hatch it',(await p.evaluate(()=>game.finds().creatures.length))===1,await state(p)+JSON.stringify([f,vis]));await p.waitForTimeout(1500);await shot(p,'hatched');
  await p.mouse.click(590,430);await p.waitForTimeout(500);ok('it joins the world',await p.evaluate(()=>game.herd.all.length===1&&document.body.dataset.screen==='world'));
  await p.click('#book');await p.waitForTimeout(300);ok('book shows 1 of 12',await p.$$eval('#pages button:not(.unknown)',b=>b.length)===1);
- await p.click('#pages button:not(.unknown)');ok('storing it takes it out',await p.evaluate(()=>game.herd.all.length)===0);
- await p.click('#pages button:not(.unknown)');ok('and it can go back in',await p.evaluate(()=>game.herd.all.length)===1);await p.click('#shut');
+ await p.click('#pages button:not(.unknown)');await p.click('#racks button:nth-child(1)');await p.click('#styles [aria-label="Top hat"]');await shot(p,'dress-up');
+ await p.click('#tuck');ok('putting it away takes it out',await p.evaluate(()=>game.herd.all.length)===0);await shot(p,'book-dressed');
+ await p.click('#pages button:not(.unknown)');await p.click('#ready');ok('and it can go back in, hat and all',await p.evaluate(()=>game.herd.all.length===1&&Object.values(game.shelf().wear)[0].hat===3));await p.waitForFunction(()=>!game.stage.glide,null,{timeout:15000}); // the view glides to them first
+
  // a chest
- const c=await p.evaluate(()=>{const{world:w,stage:g,herd:h}=game;h.all[0].next=1e12;for(let i=0;i<196;i++){const x=5+i%14,z=5+Math.floor(i/14),y=w.surface(x,z)+1;
+ const c=await p.evaluate(()=>{const{world:w,stage:g,herd:h}=game;h.all[0].next=1e12;for(let i=0;i<196;i++){const x=17+i%14,z=17+Math.floor(i/14),y=w.surface(x,z)+1;
   if(Math.abs(h.all[0].at.x-x)+Math.abs(h.all[0].at.z-z)<5)continue;w.set(x,y,z,31);if(game.inView({x,y,z})){g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
- await p.mouse.click(c.x,c.y);await p.waitForTimeout(500);await shot(p,'chest');for(let i=0;i<3;i++){await p.keyboard.press('Space');await p.waitForTimeout(80)}
+ await p.evaluate(()=>game.finds().items.push(1000,1001,1002,1003,1004));await p.mouse.click(c.x,c.y);await p.waitForTimeout(500);await shot(p,'chest');for(let i=0;i<3;i++){await p.keyboard.press('Space');await p.waitForTimeout(80)}
  await p.waitForTimeout(1500);await shot(p,'prize');await p.keyboard.press('Enter');await p.waitForTimeout(300);
- ok('chest prize is in the tray and picked',await p.evaluate(()=>game.finds().items.length===1)&&await p.$$eval('#blocks button[aria-pressed=true]',b=>b.length)===1);
+ ok('chest prize is in the tray and picked',await p.evaluate(()=>game.finds().items.length===6)&&await p.$$eval('#blocks button[aria-pressed=true]',b=>b.length)===1);
  const before=await p.evaluate(()=>[...game.world.cells].join());await p.click('#home');await shot(p,'shelf');
  await p.reload();await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));await p.waitForTimeout(500);await shot(p,'picker');await p.click('#picker button:nth-child(2)');await p.click('#kept button');await p.waitForTimeout(300);
- ok('everything is still there after reloading',before===await p.evaluate(()=>[...game.world.cells].join())&&await p.evaluate(()=>game.herd.all.length===1&&game.finds().items.length===1));
+ ok('everything is still there after reloading',before===await p.evaluate(()=>[...game.world.cells].join())&&await p.evaluate(()=>game.herd.all.length===1&&game.finds().items.length===6));
  await p.click('#home');await p.click('#fresh button:nth-child(2)');await p.waitForTimeout(300);ok('a new world brings a friend along',await p.evaluate(()=>game.herd.all.length)===1);
  await p.click('#home');ok('just looking at a world does not fill the shelf',await p.$$eval('#kept button',b=>b.length)===1);
  await p.click('#fresh button:nth-child(3)');await p.click('#blocks button:nth-child(9)');{const q=await target(40);await p.mouse.click(q.x,q.y)}await p.click('#home');ok('building in it keeps both worlds',await p.$$eval('#kept button',b=>b.length)===2);
@@ -136,7 +138,11 @@ const runs=[async()=>{ // mouse
  ok('a world covered in furniture stays in budget',st.calls<60&&st.triangles<3e6,JSON.stringify(st));
 },async()=>{ // book and picker on a phone
  const p=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true});await p.evaluate(()=>{game.finds().creatures.push(0,1,2,3,6,7,10,11);[0,6,10].forEach(k=>game.herd.add(k,0))});
- await p.click('#tabs button:nth-child(2)');await p.waitForTimeout(300);await shot(p,'phone');await p.click('#book');await p.waitForTimeout(300);await shot(p,'phone-book');await p.click('#shut');await p.click('#sky');await p.waitForTimeout(100);await p.click('#home');await shot(p,'phone-shelf');await p.click('#back');await p.waitForTimeout(300);await shot(p,'phone-picker');
+ await p.click('#tabs button:nth-child(2)');await p.waitForTimeout(300);await shot(p,'phone');await p.click('#book');await p.waitForTimeout(300);await shot(p,'phone-book');await p.click('#shut');await p.click('#sky');await p.waitForTimeout(100);await p.click('#folk');await p.click('#racks button:nth-child(2)');await shot(p,'phone-maker');
+ const cut=()=>p.$$eval('#maker button,.panel button',b=>b.filter(e=>e.checkVisibility({visibilityProperty:true})&&!e.closest('#blocks,#styles')&&!(e.closest('#colors')&&getComputedStyle(e.closest('.closet')).overflowY==='auto')).filter(e=>{const r=e.getBoundingClientRect();return r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight}).map(e=>e.ariaLabel).join());
+ ok('the dress-up room fits a phone',!await cut(),await cut());await p.click('#dice');await p.click('#ready');await p.click('#folk');await shot(p,'phone-people');await p.click('#shut');
+ await p.setViewportSize({width:844,height:390});await p.waitForTimeout(300);ok('and the world fits sideways',!await cut(),await cut());await shot(p,'phone-wide');await p.click('#folk');await p.click('#pages button:nth-child(2)');await p.click('#racks button:nth-child(3)');ok('and so does the dress-up room',!await cut(),await cut());await shot(p,'phone-maker-wide');ok('scrolling there reaches the last colour',await p.evaluate(()=>{const e=[...document.querySelectorAll('#colors button')].pop();e.scrollIntoView();const r=e.getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0}));await p.click('#ready');await p.setViewportSize({width:390,height:844});
+ await p.click('#home');await shot(p,'phone-shelf');await p.click('#back');await p.waitForTimeout(300);await shot(p,'phone-picker');
  ok('nothing is cut off on a phone',await p.evaluate(()=>[...document.querySelectorAll('#picker button')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=390&&r.top>=0&&r.bottom<=844})));
 },async()=>{ // two children, undo, surprise buildings
  const p=await open({viewport:{width:1180,height:820},hasTouch:true});const c=await p.context().newCDPSession(p);
@@ -162,6 +168,59 @@ const runs=[async()=>{ // mouse
  await p.click('#sky');await p.waitForFunction(()=>game.herd.all.every(c=>c.asleep)&&game.stage.dark===1,null,{timeout:30000});
  ok('at night they find the beds',await p.evaluate(y=>game.herd.all.filter(c=>c.at.y===y+1&&c.at.z===14).length,y)===3);await shot(p,'night');
  await p.click('#sky');await p.waitForFunction(()=>game.herd.all.every(c=>!c.asleep));ok('morning wakes them',true);
+},async()=>{ // people: making, placing by hand, sitting, sleeping, keyboard
+ const p=await open({viewport:{width:1180,height:820},big:true,hasTouch:true});
+ await p.evaluate(()=>game.stage.home({x:12,y:6,z:12}));await p.click('#folk');await shot(p,'maker');
+ await p.click('#racks [aria-label=Hair]');await p.click('#styles [aria-label=Bunches]');await p.click('#colors button:nth-child(8)');await shot(p,'maker-hair');
+ await p.click('#racks [aria-label=Clothes]');await p.click('#styles [aria-label=Tutu]');await shot(p,'maker-clothes');
+ await p.click('#racks [aria-label=Hats]');ok('hats from chests are hidden until found',await p.$$eval('#styles button:disabled',b=>b.length)===2);
+ await p.click('#racks [aria-label="Capes and bags"]');await p.click('#styles [aria-label=Cape]');await shot(p,'maker-back');
+ ok('every choice is kept',await p.evaluate(()=>{const l=JSON.parse(localStorage['brickendale.child.0']).people[0];return l.hair===4&&l.hairC===7&&l.outfit===5&&l.back===1}));
+ const small=await p.$$eval('#maker button',b=>b.filter(e=>e.offsetParent&&(e.offsetWidth<50||e.offsetHeight<50)).map(e=>e.ariaLabel+e.offsetWidth+'x'+e.offsetHeight));ok('every button is big enough',!small.length,small.join());
+ await p.click('#ready');await p.waitForTimeout(500);ok('they arrive in view',await p.evaluate(()=>{const c=game.herd.all[0];return c.kind===100&&game.stage.sees(c.at)}));
+ // furniture and three more people
+ const y=await p.evaluate(()=>{const{world:w,herd:h,stage:g}=game,y=w.surface(12,12)+1,P=(x,z,b,t=0)=>w.place({x,y,z},b,t);P(10,14,20,0);P(13,14,21,0);P(16,13,20,0);P(15,10,17);h.all[0].next=1e12;
+  const L=[{skin:5,hair:6,hairC:0,outfit:2,outfitC:2,legsC:5,eyes:1,eyesC:0},{skin:0,hair:3,hairC:4,outfit:1,outfitC:7,legsC:8,hat:2,hatC:2},{skin:3,hair:7,hairC:5,outfit:4,outfitC:5,legsC:9,neck:1,neckC:0,back:3,backC:0}];
+  L.forEach((l,i)=>{game.shelf().people[i+1]=l;g.dress(101+i,l);h.add(101+i,0,{x:9+i*3,y:h.top(9+i*3,11),z:11}).next=1e12});
+  g.dress(7,{hat:3,hatC:9,neck:2,neckC:0});g.dress(0,{hat:7,hatC:7,eyes:2,eyesC:7});g.dress(10,{hat:6,hatC:4,back:4,backC:6});[7,0,10].forEach((k,i)=>h.add(k,0,{x:9+i*3,y:h.top(9+i*3,17),z:17}).next=1e12);g.rebuild();g.zoom(1.9,590,400);return y});
+ await p.waitForTimeout(400);
+ const drag=async(kind,x,yy,z,name)=>{const a=await p.evaluate(k=>{const c=game.herd.all.find(c=>c.kind===k);return game.stage.project({x:c.at.x+.5,y:c.at.y+.45,z:c.at.z+.5})},kind),b=await scr(p,x+.5,yy,z+.5);await p.mouse.move(a.x,a.y);await p.mouse.down();await p.mouse.move(a.x+12,a.y+4);await p.mouse.move((a.x+b.x)/2,(a.y+b.y)/2);if(name)await shot(p,name);await p.mouse.move(b.x,b.y);await p.mouse.up()};
+ const eye=await p.evaluate(()=>JSON.stringify(game.stage.focus));
+ await drag(101,10,y+.45,14,'held');await drag(102,13,y+.5,14);
+ const seat=(k)=>p.evaluate(k=>{const h=game.herd,c=h.all.find(c=>c.kind===k);return h.seat(c)+(c.asleep?' asleep':'')},k);
+ ok('put on a chair, they sit',await seat(101)==='chair',await seat(101));ok('put on a bed, they nap',await seat(102)==='bed asleep',await seat(102));
+ ok('picking somebody up does not drag the world',eye===await p.evaluate(()=>JSON.stringify(game.stage.focus)));
+ await drag(103,12,y,12);ok('and on the ground, they stand there',await p.evaluate(()=>{const c=game.herd.all.find(c=>c.kind===103);return c.at.x===12&&c.at.z===12}));
+ await p.waitForTimeout(500);await shot(p,'people');
+ // keyboard: walk the cursor to somebody, pick up, move, put down
+ const from=await p.evaluate(()=>{const h=game.herd,c=h.all.find(c=>c.kind===103);c.next=1e12;return{...c.at}});
+ await p.keyboard.press('ArrowUp');for(let i=0;i<80;i++){const d=await p.evaluate(f=>{const c=game.cursor();return[f.x-c.x,f.z-c.z]},from);if(!d[0]&&!d[1])break;await p.keyboard.press(d[0]>0?'ArrowRight':d[0]<0?'ArrowLeft':d[1]>0?'ArrowDown':'ArrowUp')}
+ await p.keyboard.press('g');for(let i=0;i<3;i++)await p.keyboard.press('ArrowRight');await p.keyboard.press('g');
+ ok('the keyboard can pick up and put down',await p.evaluate(f=>{const c=game.herd.all.find(c=>c.kind===103);return !c.held&&c.at.x===f.x+3},from));
+ await p.click('#sky');await p.waitForFunction(()=>game.herd.all.every(c=>c.asleep)&&game.stage.dark===1,null,{timeout:20000}).catch(()=>{});await shot(p,'people-night');
+ await p.click('#home');await p.click('#kept button');await p.waitForTimeout(300);ok('people are there after coming back',await p.evaluate(()=>game.herd.all.filter(c=>c.kind>=100).length)===4);
+},async()=>{ // an old small world grows, the bigger world stays quick, and the find button
+ const p=await open({viewport:{width:1180,height:820},big:true});
+ // Make a small world exactly as the last version saved it.
+ await p.goto('http://localhost:'+server.config.server.port+'/?small');await p.waitForFunction(()=>window.game);await p.evaluate(()=>{game.sharp(false);localStorage.clear()});await p.reload();await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));
+ await p.click('#picker button:nth-child(1)');await p.click('#fresh button:nth-child(1)');await p.click('#blocks [aria-label=Red]');for(let i=0;i<3;i++){const c=await clear(p,i*9),q=await scr(p,c.x+.5,c.y+1,c.z+.5);await p.mouse.click(q.x,q.y)}
+ const old=await p.evaluate(()=>[...game.world.cells]);await p.click('#home');
+ await p.goto('http://localhost:'+server.config.server.port);await p.waitForFunction(()=>window.game);await p.evaluate(()=>game.sharp(false));await p.click('#picker button:nth-child(1)');await p.click('#kept button');await p.waitForTimeout(500);
+ const same=()=>p.evaluate(old=>{const w=game.world;let bad=0;old.forEach((b,i)=>{const x=i%24,z=Math.floor(i/24)%24,y=Math.floor(i/576),n=w.get(x+12,y,z+12);if(b!==n&&![30,31].includes(b)&&![30,31].includes(n))bad++});return w.w===48&&!bad},old);
+ ok('an old world is all there, with more land round it',await same());await shot(p,'grown');
+ {const c=await clear(p,50),q=await scr(p,c.x+.5,c.y+1,c.z+.5);await p.mouse.click(q.x,q.y)}await p.click('#home');ok('the small original is kept too',await p.evaluate(()=>!!localStorage['brickendale.child.0.world.0.small']));await shot(p,'shelf-grown');
+ await p.click('#kept button');await p.waitForTimeout(300);
+ await p.mouse.move(600,400);await p.mouse.down();for(let i=1;i<9;i++)await p.mouse.move(600-i*70,400);await p.mouse.up();
+ await p.waitForTimeout(200);const lost=await p.evaluate(()=>{const h=game.world.homestead(),f=game.stage.focus;return Math.hypot(h.x-f.x,h.z-f.z)});
+ await p.click('#find');await p.waitForTimeout(3500);const home=await p.evaluate(()=>{const h=game.world.homestead(),f=game.stage.focus;return Math.hypot(h.x-f.x,h.z-f.z)});ok('the pin flies back to what they built',lost>4&&home<1.5,lost.toFixed(1)+' -> '+home.toFixed(1));
+ await p.click('#find');await p.waitForTimeout(3500);ok('and again shows the whole world',await p.evaluate(()=>[[0,0],[48,0],[0,48],[48,48]].every(([x,z])=>{const q=game.stage.project({x,y:6,z});return q.x>=0&&q.x<=1180&&q.y>=0&&q.y<=820})));await shot(p,'whole');
+ const speed=await p.evaluate(()=>{const s=game.stage;let t=performance.now();for(let i=0;i<10;i++)s.rebuild();return{ms:(performance.now()-t)/10,...s.stats}});
+ ok('the big world stays in budget',speed.ms<25&&speed.triangles<2e6&&speed.calls<60,JSON.stringify(speed));
+},async()=>{ // clothes out of a chest
+ const p=await open({viewport:{width:1180,height:820},keepPicker:true});await p.click('#picker button:nth-child(1)');await p.click('#fresh button:nth-child(2)');await p.waitForTimeout(400);
+ // clothes from a chest
+ {const q=await p.evaluate(()=>{const{world:w,stage:g}=game;for(let i=0;i<196;i++){const x=17+i%14,z=17+Math.floor(i/14),y=w.surface(x,z)+1;w.set(x,y,z,31);if(game.inView({x,y,z})){game.finds().items.push(...[...Array(100).keys()],1000,1001,1002,1003);g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
+ await p.mouse.click(q.x,q.y);await p.waitForTimeout(400);for(let i=0;i<3;i++){await p.keyboard.press('Space');await p.waitForTimeout(80)}await p.waitForTimeout(1300);await shot(p,'prize-wings');ok('a chest can hold clothes',await p.evaluate(()=>game.finds().items.includes(1004)));await p.keyboard.press('Enter');await p.waitForTimeout(300);await p.click('#folk');await p.click('#racks [aria-label="Capes and bags"]');await p.click('#styles [aria-label="Butterfly wings"]');await shot(p,'maker-wings')}
 }]
 const only=process.argv[2];const queue=only?[runs[only]]:runs
 // Two at a time: more just starve each other when rendering without a graphics card.

@@ -1,5 +1,4 @@
 import { BLOCKS } from './blocks'
-import { CREATURES } from './creatures'
 import { OPEN, type Cell, type Random, type World } from './world'
 
 interface Vec { x: number; y: number; z: number }
@@ -14,6 +13,7 @@ export interface Critter {
   facing: number
   path: Cell[] // on the way to a bed or chair
   asleep: boolean
+  held: Vec | null // in a child's fingers
 }
 
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -25,6 +25,8 @@ const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y && a.z === b.z
 export class Herd {
   all: Critter[] = []
   night = false
+  /** Where the child is: new arrivals appear around here, and nobody strays too far from it. */
+  focus = { x: 12, z: 12 }
   /** Called when a creature opens a door on its way to bed, or closes it behind itself. */
   onDoor: (at: Cell, open: boolean) => void = () => {}
   constructor(private world: World, private random: Random, private calm: () => boolean) {}
@@ -35,9 +37,12 @@ export class Herd {
     return -1
   }
   somewhere(): Cell {
-    let c = { x: 12, y: 1, z: 12 }
-    for (let i = 0; i < 30; i++) {
-      const x = 3 + Math.floor(this.random() * (this.world.w - 6)), z = 3 + Math.floor(this.random() * (this.world.d - 6)), y = this.top(x, z)
+    const { world: w, focus } = this
+    let c = { x: Math.floor(focus.x), y: 1, z: Math.floor(focus.z) }
+    const near = (v: number, size: number) => Math.min(size - 3, Math.max(2, Math.floor(v + (this.random() - 0.5) * 14)))
+    for (let i = 0; i < 60; i++) {
+      const x = near(focus.x, w.w), z = near(focus.z, w.d), y = this.top(x, z)
+      if (this.all.some((o) => o.at.x === x && o.at.z === z)) continue
       if (y > 0) { c = { x, y, z }; if (!this.world.metaAt({ x, y: y - 1, z })) break } // open land rather than a roof
     }
     return c
@@ -54,11 +59,39 @@ export class Herd {
 
   add(kind: number, now: number, at = this.somewhere()) {
     this.remove(kind)
-    const c: Critter = { kind, at, from: this.spot(at), start: now, length: 0, height: 0, next: now + 1200, facing: Math.PI / 4, path: [], asleep: false }
+    const c: Critter = { kind, at, from: this.spot(at), start: now, length: 0, height: 0, next: now + 1200, facing: Math.PI / 4, path: [], asleep: false, held: null }
     this.all.push(c)
     this.cheer(c, now)
     return c
   }
+  /** Picked up, like a doll. */
+  lift(c: Critter, now: number) { c.held = this.where(c, now); c.path = []; c.asleep = false; c.length = 0 }
+  carry(c: Critter, over: Cell) { const s = this.spot(over); c.held = { x: s.x, y: s.y + 0.4, z: s.z } }
+  /** Put down. On a chair they sit for a while, and on a bed they have a nap. */
+  drop(c: Critter, at: Cell, now: number) {
+    this.go(c, at, now, 0.1, 200)
+    c.held = null
+    c.next = now + 1500
+    const seat = this.seat(c)
+    if (seat) { this.settle(c); c.next = now + 14000; c.asleep = seat === 'bed' }
+  }
+  /** Where somebody put down in this cell would end up: resting on whatever is below, not on top of anyone. */
+  landing(c: Critter, over: Cell): Cell | null {
+    const { world: w } = this
+    let y = over.y
+    while (y > 1 && w.free(over.x, y, over.z) && w.free(over.x, y - 1, over.z)) y--
+    const first = w.standable(over.x, y, over.z) ? y : this.top(over.x, over.z)
+    const taken = (p: Cell) => this.all.some((o) => o !== c && !o.held && same(o.at, p))
+    if (first > 0 && !taken({ ...over, y: first })) return { ...over, y: first }
+    for (const [dx, dz] of WAYS) {
+      const x = over.x + dx, z = over.z + dz, p = { x, y: w.inside(x, 0, z) ? this.top(x, z) : -1, z }
+      if (p.y > 0 && !taken(p)) return p
+    }
+    return null
+  }
+  /** What they are on, if it is a chair or a bed. */
+  seat(c: Critter) { return this.on(c.at, 'chair') ? 'chair' : this.on(c.at, 'bed') ? 'bed' : null }
+
   remove(kind: number) { this.all = this.all.filter((c) => c.kind !== kind) }
 
   setNight(night: boolean, now: number) {
@@ -99,6 +132,7 @@ export class Herd {
   }
 
   where(c: Critter, now: number): Vec {
+    if (c.held) return c.held
     const to = this.spot(c.at)
     if (!c.length) return to
     const k = Math.min(1, Math.max(0, (now - c.start) / c.length))
@@ -110,6 +144,7 @@ export class Herd {
   tick(now: number) {
     let busy = false
     for (const c of this.all) {
+      if (c.held) continue
       if (c.length && now - c.start >= c.length) c.length = 0
       if (!c.length) this.think(c, now)
       busy ||= c.length > 0
@@ -118,7 +153,7 @@ export class Herd {
   }
   /** Is anyone about to move? */
   stirring(now: number) {
-    return this.all.some((c) => c.length || (!c.asleep && now >= c.next) || !this.world.standable(c.at.x, c.at.y, c.at.z))
+    return this.all.some((c) => !c.held && (c.length || (now >= c.next && !(c.asleep && this.night)) || !this.world.standable(c.at.x, c.at.y, c.at.z)))
   }
 
   /** Places one hop away. Closed doors only open for a creature going to bed: by day they keep a pet in. */
@@ -178,7 +213,8 @@ export class Herd {
       if (w.standable(x, y, z)) return this.go(c, { x, y, z }, now, 0.2, 300)
       return this.go(c, this.somewhere(), now, 2, 700) // over something nobody should stand on
     }
-    if (c.asleep || now < c.next) return
+    if (now < c.next || (c.asleep && this.night)) return
+    if (c.asleep) { c.asleep = false; return this.cheer(c, now) } // up from a daytime nap
     if (c.path.length) {
       const to = c.path.shift()!
       if (this.steps(c.at, this.night).some((s) => same(s, to))) this.hop(c, to, now)
@@ -210,6 +246,8 @@ export class Herd {
       if (x >= 0 && z >= 0 && x < w.w && z < w.d && this.top(x, z) > 0) pool.push({ x, y: this.top(x, z), z })
     }
     if (!pool.length) { c.next = now + 2500; return }
+    const far = (p: Cell) => Math.hypot(p.x - this.focus.x, p.z - this.focus.z)
+    if (far(c.at) > 11 && this.random() < 0.6) pool.sort((a, b) => far(a) - far(b)).splice(1) // drift back towards the child
     this.hop(c, pool[Math.floor(this.random() * pool.length)], now)
   }
 
@@ -224,6 +262,6 @@ export class Herd {
       const off = Math.hypot(v[0] - d.x * t, v[1] - d.y * t, v[2] - d.z * t)
       if (off < 0.5 && t - 0.5 < limit) { best = c; limit = t - 0.5 }
     }
-    return best && { critter: best, name: CREATURES[best.kind].name }
+    return best
   }
 }

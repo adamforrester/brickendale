@@ -3,23 +3,26 @@
 ## Done
 - **Milestone 1:** build, dig, look around. Signed off after three children played it.
 - **Milestone 2:** treasure, creatures, house pieces, saving, sound.
+- **Milestone 3:** shelves of random worlds, surprise buildings, day and night, undo, two children on one iPad, doors and windows that fit their wall.
 
-## Now: milestone 3, awaiting the creator's sign-off
-- A shelf of worlds per child, with new random meadow, snow, volcano and ocean worlds
-- Surprise buildings: one tap builds a cottage, tower, garden or dome. Some worlds start with a building or a ruin
-- Day and night. Creatures walk to beds, open and close doors, sleep, and sit on chairs
-- "New world" buttons show a tiny scene of each theme (single blocks were unclear)
-- Doors and windows line up with their wall, a turn button for pieces with a front, and a placement ring that shows on snow
-- Undo (80 steps)
-- Two children can tap at once on one iPad
+## Now: milestone 4, awaiting the creator's sign-off
+- Four times the land. Old worlds keep everything and gain new land around them
+- A pin button that flies home, or shows the whole world
+- People: skin, hair, clothes, hats, glasses, scarves, capes. Up to 12 per child
+- Dressing up creatures too. Five special clothes come from chests
+- Picking anyone up and putting them down: they sit on chairs and nap in beds
 
-Not yet verified: frame rate, sound and saving on a real iPad.
+Not yet verified: frame rate, sound and saving on a real iPad. The creator says milestone 3 runs well on a phone.
 
-## Ideas for next (not built)
+## Agreed next: milestone 5
+- Go inside a house: the camera flies in, the roof and front walls disappear, and smaller things can be placed. It is the real inside of the building, not a separate room
+
+## Ideas after that (not built)
+- Creatures that belong to each theme, babies, friends
+- Things that do something: slide, swing, trampoline, boat, music box
+- A camera button
 - Two iPads in one world, needs the creator's decision (see AGENTS.md)
 - A block tray for each child when two share one iPad
-- Avatar figurine
-- Creatures that belong to each theme
 
 ## Known gaps
 - Saves live in one browser on one device. Clearing its data, or iPadOS tidying up, can lose them.

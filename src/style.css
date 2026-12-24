@@ -46,7 +46,7 @@ button svg.fill { fill: currentColor; stroke: none; width: 68%; }
 #sound[aria-pressed=false] .off { display: inline; }
 #sky .on, #sky[aria-pressed=true] .off { display: none; }
 #sky[aria-pressed=true] .on { display: inline; }
-#book.hello { animation: hello .9s; }
+#book.hello, #folk.hello { animation: hello .9s; }
 @keyframes hello { 30% { transform: scale(1.35) rotate(-10deg); background: #ffcb2e; } 60% { transform: scale(1.2) rotate(9deg); } }
 #gauge {
   width: var(--size); height: clamp(96px, 30vh, 240px); padding: 4px 8px; border-radius: 12px;
@@ -79,12 +79,12 @@ button svg.fill { fill: currentColor; stroke: none; width: 68%; }
   :root { --size: 50px; }
   .panel { gap: 2px; padding: 5px; }
 }
-@media (prefers-reduced-motion: reduce) { button, button img { transition: none; } #book.hello, .stars svg { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { button, button img { transition: none; } #book.hello, #folk.hello, .stars svg { animation: none !important; } }
 
 /* Screens over the world. Only one shows at a time: see body[data-screen]. */
-#reveal, #shelf, #picker, #worlds { position: absolute; inset: 0; display: none; }
+#reveal, #shelf, #picker, #worlds, #maker { position: absolute; inset: 0; display: none; }
 body:not([data-screen=world]) .panel { visibility: hidden; }
-[data-screen=reveal] #reveal, [data-screen=book] #shelf, [data-screen=picker] #picker, [data-screen=worlds] #worlds { display: grid; }
+[data-screen=reveal] #reveal, [data-screen=book] #shelf, [data-screen=picker] #picker, [data-screen=worlds] #worlds, [data-screen=maker] #maker { display: grid; }
 
 .stars { display: flex; justify-content: center; }
 .stars svg { width: auto; height: 100%; fill: #ffcb2e; stroke: #b9750a; stroke-width: 1.4; }
@@ -140,7 +140,8 @@ body::before, body::after { content: ''; position: absolute; inset: 0; opacity: 
 body::after { background: radial-gradient(circle at 50% 42%, #3b4a86, #1d2450 75%); }
 body.night::after { opacity: 1; }
 #world { z-index: 1; }
-.panel, #reveal, #shelf, #picker, #worlds { z-index: 2; }
+
+.panel, #reveal, #shelf, #picker, #worlds, #maker { z-index: 2; }
 
 #worlds { grid-template-rows: auto 1fr; gap: 18px; padding: max(16px, env(safe-area-inset-top)) var(--gap) 0; background: radial-gradient(circle at 50% 42%, #ffe2a0, var(--table) 70%); }
 #worlds .top { display: flex; align-items: center; gap: 14px; }
@@ -168,3 +169,46 @@ body.night::after { opacity: 1; }
 #spin { position: relative; background: #ffe7b8; }
 #spin svg { position: absolute; right: -5px; top: -7px; width: 30px; stroke: #fff; stroke-width: 3.5; }
 #spin circle { fill: #3c9be8; stroke: var(--wood); stroke-width: 2; }
+
+#pages .maker { aspect-ratio: 1; background: #5cb838; color: #fff; align-self: start; }
+#pages .maker svg { width: 48%; }
+
+/* The dress-up room: the character on one side, the wardrobe on the other. */
+#maker {
+  grid-template: 'back . .' auto 'model closet closet' 1fr 'model . ends' auto / minmax(0, 9fr) minmax(0, 6fr) auto; gap: 12px 22px;
+  padding: max(14px, env(safe-area-inset-top)) var(--gap) max(16px, env(safe-area-inset-bottom));
+  background: radial-gradient(circle at 25% 50%, #ffe9b8, var(--table) 70%);
+}
+#unmake { grid-area: back; background: var(--wood); box-shadow: 0 5px 0 var(--edge); border-radius: 50%; }
+#model { grid-area: model; width: 100%; height: 100%; min-height: 0; background: none; border-radius: 40px; }
+#model img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
+#model { position: relative; }
+.closet { grid-area: closet; display: flex; flex-direction: column; gap: 10px; min-height: 0; background: var(--wood); border-radius: 30px; box-shadow: 0 6px 0 var(--edge); padding: 12px; }
+#racks { display: flex; gap: 5px; justify-content: space-between; flex: none; }
+#racks button { flex: 1 1 50px; height: calc(var(--size) * .95); }
+#racks button svg { width: auto; height: 58%; }
+#maker [aria-pressed=true] { background: var(--pick); color: #fff; }
+#styles { flex: 0 1 auto; min-height: 90px; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; overflow-y: auto; touch-action: pan-y; padding: 2px; }
+#styles button { width: 100%; height: auto; aspect-ratio: 1; background: #f3e2c0; touch-action: pan-y; }
+#styles .unknown img { filter: brightness(0); opacity: .16; }
+#styles .unknown { cursor: default; }
+#colors { flex: none; display: grid; gap: 10px; }
+#colors div { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; justify-items: center; }
+#colors div + div { border-top: 4px dotted #ecc98d; padding-top: 10px; }
+#colors button { width: 50px; height: 50px; border-radius: 50%; background: var(--c) !important; box-shadow: inset 0 0 0 3px #0002; }
+#colors button[aria-pressed=true] { box-shadow: inset 0 0 0 4px var(--wood), 0 0 0 4px var(--pick); transform: scale(.9); }
+.ends { grid-area: ends; display: flex; gap: 14px; justify-self: end; }
+.ends button { background: var(--wood); box-shadow: 0 5px 0 var(--edge); width: calc(var(--size) * 1.15); height: calc(var(--size) * 1.15); }
+#ready { background: #5cb838; color: #fff; box-shadow: 0 5px 0 #3d8a22; width: calc(var(--size) * 2); }
+#ready svg { width: 42%; }
+@media (hover: hover) { #ready:hover { background: #69c943; } #model:hover { background: none; } }
+@media (orientation: portrait) {
+  #maker { grid-template: 'back ends' auto 'model model' minmax(0, 4fr) 'closet closet' minmax(0, 6fr) / auto 1fr; }
+}
+@media (max-width: 600px) { #racks { gap: 0; } #racks button { flex-basis: 40px; border-radius: 14px; } #styles { grid-template-columns: repeat(4, 1fr); } .ends { gap: 9px; } }
+@media (max-height: 480px) and (orientation: landscape) { /* a phone on its side: the whole wardrobe scrolls */
+  #maker { grid-template: 'back . ends' auto 'model closet closet' minmax(0, 1fr) / minmax(0, 4fr) minmax(0, 5fr) auto; gap: 8px 16px; padding-block: 8px; }
+  .closet { overflow-y: auto; touch-action: pan-y; }
+  .closet button { touch-action: pan-y; }
+  #styles { flex: none; overflow: visible; }
+}
