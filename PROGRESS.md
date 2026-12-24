@@ -4,18 +4,17 @@
 - **Milestone 1:** build, dig, look around. Signed off after three children played it.
 - **Milestone 2:** treasure, creatures, house pieces, saving, sound.
 - **Milestone 3:** shelves of random worlds, surprise buildings, day and night, undo, two children on one iPad, doors and windows that fit their wall.
+- **Milestone 4:** four times the land, the pin button, people and dressing up, picking anyone up.
 
-## Now: milestone 4, awaiting the creator's sign-off
-- Four times the land. Old worlds keep everything and gain new land around them
-- A pin button that flies home, or shows the whole world
-- People: skin, hair, clothes, hats, glasses, scarves, capes. Up to 12 per child
-- Dressing up creatures too. Five special clothes come from chests
-- Picking anyone up and putting them down: they sit on chairs and nap in beds
+## Now: milestone 5, awaiting the creator's sign-off
+- Tap a door to go inside the house: the roof and near walls disappear, and the camera flies in
+- 18 little things for floors, tabletops and walls, many with several looks
+- Wallpaper and flooring: tap a wall or floor with any block
+- Six new pieces of furniture: sofa, bookcase, drawers, cooker, bath, toilet
+- Up and down buttons for houses with more than one floor
+- Friends brought out while inside come into the room
 
-Not yet verified: frame rate, sound and saving on a real iPad. The creator says milestone 3 runs well on a phone.
-
-## Agreed next: milestone 5
-- Go inside a house: the camera flies in, the roof and front walls disappear, and smaller things can be placed. It is the real inside of the building, not a separate room
+Not yet verified: frame rate, sound and saving on a real iPad.
 
 ## Ideas after that (not built)
 - Creatures that belong to each theme, babies, friends

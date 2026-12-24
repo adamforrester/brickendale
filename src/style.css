@@ -212,3 +212,12 @@ body.night::after { opacity: 1; }
   .closet button { touch-action: pan-y; }
   #styles { flex: none; overflow: visible; }
 }
+
+/* Inside a house: the way out is the big green button, and outdoor views are put away. */
+body:not(.inside) :is(#leave, #above, #below), .inside :is(#find, #peel) { display: none; }
+#leave { background: #5cb838; color: #fff; }
+@media (hover: hover) { #leave:hover { background: #69c943; } }
+#world { transition: background-color .5s; }
+.inside #world { background-color: #b9dfe6; }
+.inside.night #world { background-color: #2b2f57; }
+.inside #tabs button:nth-child(4) { order: -1; }

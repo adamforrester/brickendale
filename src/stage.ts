@@ -4,11 +4,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { BLOCKS, id, isCube, isTreasure } from './blocks'
 import { CREATURES } from './creatures'
 import type { Critter, Herd } from './herd'
+import { LITTLE, place, wallOf } from './little'
 import { SHAPES } from './models'
 import { clothing, creatureIn, personIn, type Pose } from './people'
 import type { Reveal } from './reveal'
+import type { Room } from './rooms'
+import { TRINKETS } from './trinkets'
 import { PERSON, RARE, RARE_FROM, type Look } from './wear'
-import { OPEN, type Cell, type World } from './world'
+import { OPEN, type Bit, type Cell, type World } from './world'
 
 const TILT = Math.atan(1 / Math.SQRT2) // true isometric
 const MAX_PPU = 120
@@ -122,6 +125,12 @@ function rgb(hex: number) {
   return c
 }
 
+/** Little things are named by kind and look, as in '3:1'. */
+const model = (shape: string) => {
+  const [k, look] = shape.split(':').map(Number)
+  return look === undefined ? SHAPES[shape]() : TRINKETS[LITTLE[k].name](look)
+}
+
 /** One instanced mesh per furniture shape, made when first needed and grown as a child builds. */
 class Furniture {
   private meshes = new Map<string, THREE.InstancedMesh>()
@@ -130,7 +139,7 @@ class Furniture {
   add(shape: string, matrix: THREE.Matrix4) {
     let mesh = this.meshes.get(shape)
     if (!mesh || mesh.count === mesh.instanceMatrix.count) {
-      const next = new THREE.InstancedMesh(mesh?.geometry ?? SHAPES[shape](), this.material, mesh ? mesh.count * 2 : 64)
+      const next = new THREE.InstancedMesh(mesh?.geometry ?? model(shape), this.material, mesh ? mesh.count * 2 : 64)
       next.castShadow = next.receiveShadow = true
       next.frustumCulled = false
       next.count = 0
@@ -180,6 +189,8 @@ export class Stage {
   private dark = 0 // 0 is day, 1 is night
   night = false
   reveal: Reveal | null = null
+  /** The room being shown, if the child has gone inside. */
+  room: Room | null = null
   detail = 2 // most device pixels per CSS pixel
 
   private target: THREE.Vector3
@@ -340,6 +351,13 @@ export class Stage {
         return shoot(piece, [4, 4.5, 4], 0.95)
       }) : []),
       creatures: CREATURES.map((_, i) => shoot(this.creature(i), [2.2, 2.2, 5], 1.35)),
+      little: LITTLE.map((def, k) => {
+        const thing = new THREE.Mesh(model(`${k}:0`), this.paint), flat = def.sort === 'wall'
+        if (def.sort === 'small') thing.scale.setScalar(2.9)
+        if (flat) { thing.scale.setScalar(2.6); thing.position.y = 0.5 }
+        if (def.sort === 'rug') thing.position.y = 0.4
+        return shoot(thing, flat ? [1.6, 1.4, 5] : [2.6, 3, 4], def.sort === 'small' ? 1.05 : 1.2)
+      }),
     }
   }
 
@@ -393,6 +411,8 @@ export class Stage {
 
   /** Back to the starting view, for opening a world, looking at wherever they built last. */
   home(at: Cell | null = null) {
+    this.room = null
+    this.table.visible = true
     this.target.set(this.world.w / 2, 5, this.world.d / 2)
     if (at && this.world.w > 24) this.target.set(at.x + 0.5, at.y, at.z + 0.5)
     this.zoomGoal = 0
@@ -406,12 +426,13 @@ export class Stage {
   }
 
   resize() {
-    const first = this.width === 1
+    const first = this.width === 1, was = this.width + this.height / 1e5
     this.width = Math.max(1, this.canvas.clientWidth)
     this.height = Math.max(1, this.canvas.clientHeight)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail))
     this.renderer.setSize(this.width, this.height, false)
     this.ppu = first ? this.startZoom() : this.clampZoom(this.ppu)
+    if (this.room && was !== this.width + this.height / 1e5) this.enter(this.room, this.room.middle) // turned the iPad round
     this.invalidate()
   }
 
@@ -421,8 +442,31 @@ export class Stage {
     return Math.min(this.width / (across + 3), this.height / (across * 0.577 + 11.4))
   }
   private startZoom() { return Math.max(30, Math.min(this.width / 37, this.height / 31)) }
-  private clampZoom(ppu: number) { return Math.min(MAX_PPU, Math.max(Math.min(this.fitAll(), 30), ppu)) }
+  private clampZoom(ppu: number) {
+    if (this.room) { const fit = this.fitRoom(); return Math.min(Math.max(240, fit), Math.max(fit * 0.85, ppu)) }
+    return Math.min(MAX_PPU, Math.max(Math.min(this.fitAll(), 30), ppu))
+  }
 
+  /** Zoom that fits the room between the side buttons and above the tray. */
+  private fitRoom() {
+    const { size, tall } = this.room!, across = (size.x + size.z) * Math.SQRT1_2
+    const wide = this.width > 700 ? 210 : this.width > this.height ? 150 : 20
+    return Math.min(170, (this.width - wide) / (across + 1.6), (this.height - Math.min(170, this.height * 0.34)) / (across * 0.577 + tall * 0.82 + 1.9))
+  }
+  /** Flies into a room, or back out to look at a place from outside. */
+  enter(room: Room | null, from: Cell) {
+    this.room = room
+    this.setFrame(null)
+    this.table.visible = !room
+    this.anims.clear()
+    if (!room) return this.fly(from)
+    const { middle, tall } = room
+    this.zoomGoal = this.fitRoom()
+    // The tray hides the bottom of the screen, so the room sits a little higher.
+    this.glide = new THREE.Vector3(middle.x, middle.y + tall / 2 - (this.width < this.height && this.width < 600 ? 0 : Math.min(62, this.height * 0.12)) / this.zoomGoal / Math.cos(TILT), middle.z)
+    if (this.calm.matches) { this.target.copy(this.glide); this.ppu = this.zoomGoal; this.glide = null; this.zoomGoal = 0 }
+    this.invalidate()
+  }
   private zoomGoal = 0
   /** Glides to a place at a comfortable zoom, or out to see everything. */
   fly(to: Cell | null) {
@@ -432,6 +476,7 @@ export class Stage {
     this.invalidate()
   }
   /** Zoomed out further than a comfortable building view? */
+  get scale() { return this.ppu }
   get far() { return this.ppu < this.startZoom() * 0.75 }
   get focus(): Cell { return { x: this.target.x, y: this.target.y, z: this.target.z } }
   /** Is a cell comfortably on screen? */
@@ -450,10 +495,10 @@ export class Stage {
     // A solid block is one that hides whatever is behind it. Worked out once, because buried() asks 26 times per block.
     w.cells.forEach((block, i) => {
       const y = Math.floor(i / (w.w * w.d))
-      this.solid[i] = block && y <= w.cut && (isCube(block) || (isTreasure(block) && isCube(w.shown(i % w.w, y, Math.floor(i / w.w) % w.d)))) ? 1 : 0
+      this.solid[i] = block && y <= w.cut && (!w.view || w.view[i]) && (isCube(block) || (isTreasure(block) && isCube(w.shown(i % w.w, y, Math.floor(i / w.w) % w.d)))) ? 1 : 0
     })
     for (let y = 0; y <= w.cut; y++) for (let z = 0; z < w.d; z++) for (let x = 0; x < w.w; x++) {
-      if (!w.get(x, y, z)) continue
+      if (!w.visible(x, y, z)) continue
       const block = w.shown(x, y, z), at = { x, y, z }, def = BLOCKS[block - 1]
       if (def.shape) {
         const meta = w.metaAt(at), turn = meta & 3
@@ -474,6 +519,12 @@ export class Stage {
       this.blocks.setMatrixAt(n, m.makeTranslation(x + 0.5, y + 0.5, z + 0.5))
       this.blocks.paint(n, block, seedOf(x, y, z))
       this.slots.set(w.index(x, y, z), { mesh: this.blocks, slot: n++, turn: 0, lift: 0.5 })
+    }
+    for (const b of w.bits) {
+      const { name, sort } = LITTLE[b.k], p = place(w, b)
+      if (!w.seen(b) || (w.view && sort === 'wall' && !w.seen(wallOf(b)))) continue
+      this.furniture.add(`${b.k}:${b.v}`, m.makeRotationY(b.t * Math.PI / 2).setPosition(p.x, p.y, p.z))
+      if (name === 'Little lamp' && lit < 400) this.glow.setMatrixAt(lit++, m.makeScale(1.7, 1.7, 1.7).setPosition(p.x, p.y + 0.29, p.z))
     }
     this.blocks.count = n
     this.blocks.upload()
@@ -520,8 +571,18 @@ export class Stage {
     this.invalidate()
   }
 
+  /** The placement ring for a little thing. */
+  markBit(b: Bit) {
+    const p = place(this.world, b), { sort } = LITTLE[b.k]
+    this.frame.visible = true
+    this.frame.scale.set(1, 1, 1).multiplyScalar(sort === 'rug' ? 1 : 0.46)
+    if (sort === 'rug') this.frame.scale.y = 0.12
+    this.frame.position.set(p.x, p.y + (sort === 'wall' ? 0 : sort === 'rug' ? 0.06 : 0.23), p.z)
+    this.invalidate()
+  }
   setFrame(c: Cell | null) {
     this.frame.visible = !!c
+    this.frame.scale.set(1, 1, 1)
     if (c) this.frame.position.set(c.x + 0.5, c.y + 0.5, c.z + 0.5)
     this.invalidate()
   }
@@ -560,6 +621,12 @@ export class Stage {
   }
 
   private keepInWorld(v: THREE.Vector3) {
+    if (this.room) {
+      const { middle, size } = this.room
+      v.x = Math.min(middle.x + size.x / 2, Math.max(middle.x - size.x / 2, v.x))
+      v.z = Math.min(middle.z + size.z / 2, Math.max(middle.z - size.z / 2, v.z))
+      return
+    }
     v.x = Math.min(this.world.w, Math.max(0, v.x))
     v.z = Math.min(this.world.d, Math.max(0, v.z))
   }
@@ -690,7 +757,7 @@ export class Stage {
     for (const { body, shade } of this.critters.values()) body.visible = shade.visible = false
     for (const c of this.herd.all) {
       const rig = this.critters.get(c.kind)
-      if (!rig || (c.at.y > this.world.cut + 1 && !c.held)) continue
+      if (!rig || (!this.herd.here(c) && !c.held)) continue
       const { body, shade } = rig, p = this.herd.where(c, now), pose = this.pose(c)
       body.geometry = rig.poses[pose]
       const k = c.length ? Math.min(1, Math.max(0, (now - c.start) / c.length)) : 0

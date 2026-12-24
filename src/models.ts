@@ -66,7 +66,7 @@ export function petals(kit: Kit, x: number, y: number, z: number, color: number,
   kit.ball([r * 1.2, r * 1.2, r * 1.2], [x, y + r * 0.35, z], 0xffd43b)
 }
 
-function starShape(r: number, depth: number) {
+export function starShape(r: number, depth: number) {
   const s = new THREE.Shape()
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2 + Math.PI / 2, d = i % 2 ? r * 0.52 : r
@@ -138,6 +138,42 @@ export const SHAPES: Record<string, () => THREE.BufferGeometry> = {
   },
   bed: () => new Kit().box([0.84, 0.2, 0.98], [0, 0.18, 0], WOOD).box([0.84, 0.62, 0.12], [0, 0.33, -0.43], DARK)
     .box([0.76, 0.18, 0.86], [0, 0.35, 0.03], 0xffffff).box([0.8, 0.2, 0.56], [0, 0.37, 0.2], 0x7cc7e8).box([0.52, 0.14, 0.22], [0, 0.49, -0.24], 0xfff1b8, undefined, 0.07).done(),
+  sofa() {
+    const kit = new Kit().box([0.98, 0.26, 0.8], [0, 0.2, 0.05], 0x7a6cf0, undefined, 0.07).box([0.98, 0.72, 0.24], [0, 0.42, -0.36], 0x7a6cf0, undefined, 0.09).box([0.7, 0.14, 0.62], [0, 0.37, 0.1], 0x9c90f7, undefined, 0.06)
+    return kit.pair((s) => kit.box([0.17, 0.44, 0.8], [s * 0.41, 0.3, 0.06], 0x6a5be0, undefined, 0.07).box([0.1, 0.1, 0.1], [s * 0.38, 0.05, 0.36], DARK)).done()
+  },
+  bookcase() {
+    const kit = new Kit().box([0.96, 1, 0.06], [0, 0.5, -0.4], DARK, undefined, 0.02)
+    kit.pair((s) => kit.box([0.08, 1, 0.5], [s * 0.44, 0.5, -0.2], WOOD, undefined, 0.02))
+    for (const y of [0.04, 0.5, 0.96]) kit.box([0.96, 0.08, 0.5], [0, y, -0.2], WOOD, undefined, 0.02)
+    ;[0xf0504a, 0x3c9be8, 0xffcb2e, 0x5cb838, 0xff8fb4, 0x7a6cf0, 0x35b5a0].forEach((c, i) => {
+      kit.box([0.09, 0.3 - (i % 3) * 0.04, 0.3], [-0.33 + i * 0.105, 0.23 - (i % 3) * 0.02, -0.2], c, undefined, 0.015)
+      if (i < 5) kit.box([0.09, 0.3 - (i % 2) * 0.06, 0.3], [0.33 - i * 0.105, 0.69 - (i % 2) * 0.03, -0.2], c, undefined, 0.015)
+    })
+    return kit.ball([0.17, 0.17, 0.17], [-0.3, 0.62, -0.15], 0xff9632).done()
+  },
+  drawers() {
+    const kit = new Kit().box([0.94, 0.76, 0.66], [0, 0.43, -0.14], WOOD).box([0.98, 0.07, 0.72], [0, 0.785, -0.13], DARK, undefined, 0.02)
+    for (const y of [0.24, 0.55]) kit.box([0.8, 0.25, 0.04], [0, y, 0.2], 0xe0a45c, undefined, 0.02).pair((s) => kit.ball([0.08, 0.08, 0.08], [s * 0.2, y, 0.23], 0xffcb2e))
+    return kit.done()
+  },
+  cooker() {
+    const kit = new Kit().box([0.94, 0.88, 0.84], [0, 0.44, -0.05], 0xfffaf0).box([0.66, 0.4, 0.04], [0, 0.32, 0.37], 0x4a4f63, undefined, 0.03).box([0.5, 0.24, 0.03], [0, 0.32, 0.385], 0xffa94d, undefined, 0.03).box([0.6, 0.05, 0.06], [0, 0.56, 0.41], 0x8fa3b8, undefined, 0.02)
+    kit.pair((s) => { kit.pair((q) => kit.tube(0.15, 0.03, [s * 0.22, 0.89, -0.05 + q * 0.19], 0x4a4f63)); kit.tube(0.045, 0.05, [s * 0.15, 0.72, 0.38], 0xf0504a, [Math.PI / 2, 0, 0]).tube(0.045, 0.05, [s * 0.34, 0.72, 0.38], 0x3c9be8, [Math.PI / 2, 0, 0]) })
+    return kit.done()
+  },
+  bath() {
+    const kit = new Kit().box([0.94, 0.14, 0.94], [0, 0.17, 0], 0xffffff)
+    kit.pair((s) => kit.box([0.13, 0.44, 0.96], [s * 0.42, 0.3, 0], 0xffffff).box([0.96, 0.44, 0.13], [0, 0.3, s * 0.42], 0xffffff).ball([0.13, 0.13, 0.13], [s * 0.36, 0.06, 0.36], 0xffcb2e).ball([0.13, 0.13, 0.13], [s * 0.36, 0.06, -0.36], 0xffcb2e))
+    kit.box([0.76, 0.05, 0.76], [0, 0.4, 0], 0x8fd6f2, undefined, 0.02).tube(0.035, 0.2, [0, 0.6, -0.42], 0x8fa3b8).tube(0.03, 0.16, [0, 0.69, -0.35], 0x8fa3b8, [Math.PI / 2, 0, 0])
+    for (const [x, z, r] of [[-0.2, -0.2, 0.2], [0.22, 0.18, 0.18], [-0.24, 0.22, 0.14], [0.2, -0.22, 0.13]]) kit.ball([r, r, r], [x, 0.44, z], 0xf2fbff)
+    return kit.done()
+  },
+  toilet() {
+    const W = 0xffffff
+    return new Kit().box([0.6, 0.42, 0.24], [0, 0.62, -0.34], W, undefined, 0.06).box([0.64, 0.07, 0.28], [0, 0.85, -0.34], 0x9fdcf5, undefined, 0.03).tube(0.19, 0.3, [0, 0.15, 0.02], W, undefined, 0.24)
+      .ball([0.58, 0.3, 0.68], [0, 0.35, 0.06], W).shape(new THREE.TorusGeometry(0.22, 0.05, 8, 20).rotateX(Math.PI / 2).scale(1, 1, 1.15), [0, 0.45, 0.08], 0x9fdcf5).ball([0.36, 0.05, 0.42], [0, 0.45, 0.08], 0xaee4f8).ball([0.1, 0.05, 0.06], [0.18, 0.72, -0.21], 0xffcb2e).done()
+  },
   toadstool() {
     const kit = new Kit().tube(0.17, 0.45, [0, 0.22, 0], CREAM, undefined, 0.13).ball([0.86, 0.56, 0.86], [0, 0.56, 0], 0xf0504a)
     for (const [x, y, z] of [[0, 0.83, 0.06], [0.26, 0.72, 0.16], [-0.2, 0.73, 0.22], [0.05, 0.65, 0.36], [-0.3, 0.68, -0.12], [0.1, 0.74, -0.27]]) kit.ball([0.15, 0.1, 0.15], [x, y, z], 0xffffff)
@@ -276,4 +312,3 @@ export function creatureKit(name: string, sleepy = false) {
   return kit
 }
 
-export { starShape }

@@ -1,4 +1,5 @@
 import { BLOCKS } from './blocks'
+import type { Room } from './rooms'
 import { OPEN, type Cell, type Random, type World } from './world'
 
 interface Vec { x: number; y: number; z: number }
@@ -18,7 +19,9 @@ export interface Critter {
 
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 /** How high the top of each piece is, so nobody floats above the bed they sleep in. */
-const TOPS: Record<string, number> = { bed: 0.47, chair: 0.48, table: 0.67, fence: 0.86, roof: 0.55, toadstool: 0.84, bones: 0.74, window: 1, door: 1 }
+const TOPS: Record<string, number> = { bed: 0.47, chair: 0.48, table: 0.67, fence: 0.86, roof: 0.55, toadstool: 0.84, bones: 0.74, window: 1, door: 1, sofa: 0.44, drawers: 0.82, cooker: 0.9, bath: 0.3, toilet: 0.48 }
+/** Everything people and creatures sit on. */
+const SEATS = ['chair', 'sofa', 'toilet', 'bath']
 const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y && a.z === b.z
 
 /** The creatures living in the world. They decide for themselves; a child can only befriend them. */
@@ -27,17 +30,26 @@ export class Herd {
   night = false
   /** Where the child is: new arrivals appear around here, and nobody strays too far from it. */
   focus = { x: 12, z: 12 }
+  /** The room the child is in, if any: newcomers arrive there, and only those inside can be seen or picked up. */
+  room: Room | null = null
+  here(c: Critter) { return this.room ? this.room.has(c.at) : c.at.y <= this.world.cut + 1 }
   /** Called when a creature opens a door on its way to bed, or closes it behind itself. */
   onDoor: (at: Cell, open: boolean) => void = () => {}
   constructor(private world: World, private random: Random, private calm: () => boolean) {}
 
   /** Highest place to stand in a column, or -1. */
   top(x: number, z: number) {
-    for (let y = this.world.h; y > 0; y--) if (this.world.standable(x, y, z)) return y
+    const { room } = this, from = room?.covers(x, z) ? room.y + room.tall - 1 : this.world.h
+    for (let y = from; y > 0; y--) if (this.world.standable(x, y, z)) return y
     return -1
   }
   somewhere(): Cell {
-    const { world: w, focus } = this
+    const { world: w, focus, room } = this
+    if (room) {
+      const spots = room.columns().filter((s) => w.standable(s.x, s.y, s.z) && !this.all.some((o) => same(o.at, s)))
+      const open = spots.filter((s) => !w.get(s.x, s.y, s.z))
+      if (spots.length) return (open.length ? open : spots)[Math.floor(this.random() * (open.length || spots.length))]
+    }
     let c = { x: Math.floor(focus.x), y: 1, z: Math.floor(focus.z) }
     const near = (v: number, size: number) => Math.min(size - 3, Math.max(2, Math.floor(v + (this.random() - 0.5) * 14)))
     for (let i = 0; i < 60; i++) {
@@ -54,7 +66,8 @@ export class Herd {
   }
   private on(c: Cell, shape: string) {
     const under = this.world.get(c.x, c.y - 1, c.z)
-    return !!under && BLOCKS[under - 1].shape === shape
+    const is = under ? BLOCKS[under - 1].shape : undefined
+    return !!is && (shape === 'chair' ? SEATS.includes(is) : is === shape)
   }
 
   add(kind: number, now: number, at = this.somewhere()) {
@@ -85,7 +98,7 @@ export class Herd {
     if (first > 0 && !taken({ ...over, y: first })) return { ...over, y: first }
     for (const [dx, dz] of WAYS) {
       const x = over.x + dx, z = over.z + dz, p = { x, y: w.inside(x, 0, z) ? this.top(x, z) : -1, z }
-      if (p.y > 0 && !taken(p)) return p
+      if (p.y > 0 && !taken(p) && (!this.room || this.room.covers(x, z))) return p
     }
     return null
   }
@@ -256,7 +269,7 @@ export class Herd {
     let best: Critter | null = null
     for (const c of this.all) {
       const p = this.where(c, now)
-      if (c.at.y > this.world.cut + 1) continue
+      if (!this.here(c)) continue
       const v = [p.x - o.x, p.y + 0.38 - o.y, p.z - o.z]
       const t = v[0] * d.x + v[1] * d.y + v[2] * d.z
       const off = Math.hypot(v[0] - d.x * t, v[1] - d.y * t, v[2] - d.z * t)

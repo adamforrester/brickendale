@@ -57,6 +57,8 @@ export const play = {
   sunrise: () => [0, 2, 3, 5].forEach((n, i) => note(SCALE[n], i * 0.14, 0.35, 0.14, 'sine')),
   snore: (voice: number) => note(voice / 2, 0, 0.5, 0.14, 'sine', 0.7),
   door: (open: boolean) => { note(open ? 330 : 440, 0, 0.12, 0.25); note(open ? 440 : 330, 0.09, 0.14, 0.25) },
+  enter: () => [0, 2, 4, 5].forEach((n, i) => note(SCALE[n] / 2, i * 0.09, 0.2, 0.22, 'sine')),
+  leave: () => [5, 4, 2, 0].forEach((n, i) => note(SCALE[n] / 2, i * 0.09, 0.2, 0.2, 'sine')),
   /** Getting warmer: one soft note, or three quick bright ones when very close. */
   warm: (level: number) => { for (let i = 0; i < (level === 2 ? 3 : 1); i++) note(level === 2 ? SCALE[3 + i * 2] : SCALE[1], 0.12 + i * 0.07, 0.22, 0.16, 'sine') },
   spotted: () => [0, 1, 2].forEach((i) => note(SCALE[i * 2 + 1], i * 0.08, 0.3, 0.18, 'sine')),

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Brickendale</title>
-<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Build houses with doors, roofs and furniture in an isometric 3D meadow, dig up eggs and treasure chests, and hatch creatures that roam the world and fill a collection book. Make little people with skin, hair, clothes and hats, dress up the creatures, and pick them up to sit on chairs or nap in beds. Creatures sleep in beds at night. Random meadow, snow, volcano and ocean worlds, saved on the device. Icon-only controls, no reading, chat or accounts.">
+<meta name="claude:search" content="Brickendale, a gentle block-building sandbox for young children, like a cozy toy version of Minecraft. Build houses with doors, roofs and furniture in an isometric 3D meadow, dig up eggs and treasure chests, and hatch creatures that roam the world and fill a collection book. Make little people with skin, hair, clothes and hats, dress up the creatures, and pick them up to sit on chairs or nap in beds. Tap a door to go inside the house and decorate it with little things. Creatures sleep in beds at night. Random meadow, snow, volcano and ocean worlds, saved on the device. Icon-only controls, no reading, chat or accounts.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffd27a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -12,6 +12,9 @@
 <canvas id="world" aria-label="Your block world"></canvas>
 
 <div id="view" class="panel" role="group" aria-label="View">
+  <button type="button" id="leave" aria-label="Go outside"><svg viewBox="0 0 32 32"><path d="M14 5H5v22h9"/><path d="M12 16h16M21 9l7 7-7 7"/></svg></button>
+  <button type="button" id="above" aria-label="Upstairs" hidden><svg viewBox="0 0 32 32"><path d="M4 27h7v-7h7v-7h7V6"/><path d="M4 13V5M1 8l3-3.500L7 8" stroke-width="3.500"/></svg></button>
+  <button type="button" id="below" aria-label="Downstairs" hidden><svg viewBox="0 0 32 32"><path d="M4 6v7h7v7h7v7h8"/><path d="M26 5v9M22.500 11l3.500 3.500L29.500 11" stroke-width="3.500"/></svg></button>
   <button type="button" id="in" aria-label="Zoom in"><svg viewBox="0 0 32 32"><path d="M16 6v20M6 16h20"/></svg></button>
   <button type="button" id="out" aria-label="Zoom out"><svg viewBox="0 0 32 32"><path d="M6 16h20"/></svg></button>
   <button type="button" id="turn" aria-label="Turn the world"><svg viewBox="0 0 32 32"><path d="M26 16a10 10 0 1 1-3.5-7.6"/><path d="M24 3v6.5h-6.5"/></svg></button>
@@ -38,6 +41,7 @@
     <button type="button" aria-label="Blocks"><img alt="" draggable="false"></button>
     <button type="button" aria-label="House things"><img alt="" draggable="false"></button>
     <button type="button" aria-label="Treasures I found" hidden><img alt="" draggable="false"></button>
+    <button type="button" aria-label="Little things" hidden><img alt="" draggable="false"></button>
   </div>
   <button type="button" id="dig" aria-label="Dig"><svg viewBox="0 0 48 48" class="art">
     <g transform="rotate(40 24 24)">

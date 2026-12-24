@@ -158,14 +158,14 @@ describe('undo', () => {
     const many = [1, 2, 3].map((x) => ({ x: 8 + x, y: 13, z: 9 }))
     log.record(many, () => many.forEach((c) => w.place(c, 8)))
     log.record([{ x: 12, y: 6, z: 12 }], () => w.dig({ x: 12, y: 6, z: 12 }))
-    expect([log.undo().length, log.undo().length, log.undo().length, log.undo().length]).toEqual([1, 3, 1, 0])
+    expect([log.undo()?.length, log.undo()?.length, log.undo()?.length, log.undo()]).toEqual([1, 3, 1, null])
     expect(w.cells).toEqual(start)
   })
   it('never swallows treasure that has moved into the hole', () => {
     const w = meadow(), log = new History(w), c = { x: 12, y: 6, z: 12 }
     log.record([c], () => w.dig(c))
     w.set(c.x, c.y, c.z, id('Egg'))
-    expect(log.undo()).toEqual([])
+    expect(log.undo()).toBeNull()
     expect(w.get(c.x, c.y, c.z)).toBe(id('Egg'))
   })
 })

@@ -2,6 +2,8 @@ import { BLOCKS, id, isCube, isTreasure, LAVA } from './blocks'
 
 export interface Cell { x: number; y: number; z: number }
 export interface Hit extends Cell { nx: number; ny: number; nz: number }
+/** A little thing in a house (see little.ts): its kind, cell, which half each way, quarter turn and look. Never changed in place. */
+export interface Bit extends Cell { k: number; a: number; b: number; t: number; v: number }
 type Vec = { x: number; y: number; z: number }
 
 const STONE = id('Stone')
@@ -23,6 +25,9 @@ export class World {
   readonly cells: Uint8Array
   readonly meta: Uint8Array
   cut: number
+  bits: Bit[] = []
+  /** While inside a room, the only cells that can be seen or touched. */
+  view: Uint8Array | null = null
 
   constructor(readonly w = 24, readonly h = 16, readonly d = w) {
     this.cells = new Uint8Array(w * h * d)
@@ -69,7 +74,9 @@ export class World {
   }
   standable(x: number, y: number, z: number) { return y > 0 && this.free(x, y, z) && !this.free(x, y - 1, z) && this.get(x, y - 1, z) !== LAVA }
 
-  visible(x: number, y: number, z: number) { return y <= this.cut ? this.get(x, y, z) : 0 }
+  visible(x: number, y: number, z: number) { return y <= this.cut && (!this.view || this.seen({ x, y, z })) ? this.get(x, y, z) : 0 }
+  /** Is this place in view, whether or not anything is there? */
+  seen(c: Cell) { return this.inside(c.x, c.y, c.z) && (this.view ? !!this.view[this.index(c.x, c.y, c.z)] : c.y <= this.cut) }
 
   /** Highest layer holding any block. */
   highest() {
@@ -170,12 +177,12 @@ export class World {
 
   /** Highest visible block in a column, or -1. */
   surface(x: number, z: number) {
-    for (let y = this.cut; y >= 0; y--) if (this.get(x, y, z)) return y
+    for (let y = this.cut; y >= 0; y--) if (this.visible(x, y, z)) return y
     return -1
   }
 
-  /** First visible block along a ray, and which face it entered through. */
-  raycast(o: Vec, dir: Vec): Hit | null {
+  /** First visible block along a ray, and which face it entered through. `through` looks past furniture to whole blocks. */
+  raycast(o: Vec, dir: Vec, through = false): Hit | null {
     const O = [o.x, o.y, o.z], D = [dir.x, dir.y, dir.z]
     const size = [this.w, Math.min(this.cut + 1, this.h), this.d]
     let near = 0, far = Infinity, axis = 1
@@ -197,7 +204,8 @@ export class World {
       step[a] ? (cell[a] + (step[a] > 0 ? 1 : 0) - O[a]) / D[a] : Infinity)
 
     while (cell.every((c, a) => c >= 0 && c < size[a])) {
-      if (this.get(cell[0], cell[1], cell[2])) {
+      const block = this.visible(cell[0], cell[1], cell[2])
+      if (block && (!through || isCube(block))) {
         const n = [0, 0, 0]
         n[axis] = -step[axis]
         return { x: cell[0], y: cell[1], z: cell[2], nx: n[0], ny: n[1], nz: n[2] }

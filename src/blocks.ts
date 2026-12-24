@@ -67,6 +67,12 @@ export const BLOCKS: BlockDef[] = [
   model('Shell', 'shell', 0xffc9b8, { soft: true, turns: true }),
   // A tool, not a block: it builds a whole surprise building and is never stored in a world.
   model('Surprise building', 'cottage', 0xd9574a, { first: true }),
+  model('Sofa', 'sofa', 0x7a6cf0, { turns: true }),
+  model('Bookcase', 'bookcase', 0xc98645, { turns: true }),
+  model('Drawers', 'drawers', 0xc98645, { turns: true }),
+  model('Cooker', 'cooker', 0xfffaf0, { turns: true }),
+  model('Bath', 'bath', 0xffffff, { turns: true }),
+  model('Toilet', 'toilet', 0xffffff, { turns: true }),
 ]
 
 export const id = (name: string) => BLOCKS.findIndex((b) => b.name === name) + 1

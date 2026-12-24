@@ -1,4 +1,5 @@
 import type { Theme } from './land'
+import { packBits, tidy, unpackBits } from './little'
 import type { Finds } from './treasure'
 import type { Look } from './wear'
 import { World } from './world'
@@ -9,7 +10,7 @@ import { World } from './world'
  */
 /** `people` are the characters a child has made; `wear` is what each creature is dressed in. */
 export interface Child { v: 2; finds: Finds; worlds: number[]; people?: Look[]; wear?: Record<number, Look> }
-export interface SavedWorld { v: 2; theme: Theme; cells: string; meta: string; out: number[]; picture: string }
+export interface SavedWorld { v: 2; theme: Theme; cells: string; meta: string; out: number[]; picture: string; bits?: number[][] }
 export const SHELF = 24 // worlds per child; three full shelves fit easily in a browser's storage
 
 const childKey = (child: number) => `brickendale.child.${child}`
@@ -57,7 +58,7 @@ export function readChild(child: number): Child {
 export const writeChild = (child: number, value: Child) => put(childKey(child), value)
 export const readWorld = (child: number, world: number) => get<SavedWorld>(worldKey(child, world), 2)
 export function writeWorld(child: number, id: number, world: World, rest: Pick<SavedWorld, 'theme' | 'out' | 'picture'>) {
-  const value: SavedWorld = { v: 2, cells: pack(world.cells), meta: pack(world.meta), ...rest }
+  const value: SavedWorld = { v: 2, cells: pack(world.cells), meta: pack(world.meta), bits: packBits(world.bits), ...rest }
   // If storage is full, the world matters more than its picture.
   return put(worldKey(child, id), value) || put(worldKey(child, id), { ...value, picture: '' })
 }
@@ -74,6 +75,8 @@ export function openWorld(save: SavedWorld, size: number): World | null {
       if (cells.length !== world.cells.length || meta.length !== cells.length) continue
       world.cells.set(cells)
       world.meta.set(meta)
+      world.bits = unpackBits(save.bits)
+      tidy(world)
       return world
     }
   } catch { /* damaged */ }

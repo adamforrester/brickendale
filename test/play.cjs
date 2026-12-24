@@ -15,7 +15,7 @@ const state=(p)=>p.evaluate(()=>JSON.stringify({screen:document.body.dataset.scr
 const shot=async(p,name)=>{await p.evaluate(()=>game.sharp(true));await p.waitForTimeout(700);await p.screenshot({path:`${S}/${name}.png`});await p.evaluate(()=>game.sharp(false))}
 const get=(p,x,y,z)=>p.evaluate(([x,y,z])=>game.world.get(x,y,z),[x,y,z]);
 // A column whose whole top face is in plain sight, not just grazing past a treetop.
-const clear=(p,n)=>p.evaluate((n)=>{const{world:w,stage:g}=game;for(let i=n*29;i<n*29+400;i++){const e=(w.w-24)/2,x=e+6+(i*7)%13,z=e+6+Math.floor(i/13)%13,y=w.surface(x,z);
+const clear=(p,n)=>p.evaluate((n)=>{const{world:w,stage:g}=game;for(let j=0;j<169+w.w*w.d;j++){const i=n*29+j,e=(w.w-24)/2,far=j>=169,x=far?j%w.w:e+6+(i*7)%13,z=far?Math.floor((j-169)/w.w):e+6+Math.floor(i/13)%13,y=w.surface(x,z);if(y<0)continue;
  if([[.2,.2],[.8,.2],[.2,.8],[.8,.8],[.5,.5]].every(([a,b])=>{const q=g.project({x:x+a,y:y+1,z:z+b});if(document.elementFromPoint(q.x,q.y)?.id!=='world')return false;const r=g.ray(q.x,q.y),h=w.raycast(r.origin,r.direction);return h&&h.ny===1&&h.x===x&&h.z===z}))return{x,y,z}}throw Error('no clear spot')},n);
 const surf=(p,x,z)=>p.evaluate(([x,z])=>game.world.surface(x,z),[x,z]);
 const wait=(p)=>p.waitForFunction(()=>game.stage.yaw===game.stage.yawGoal);
@@ -101,7 +101,7 @@ const runs=[async()=>{ // mouse
 
  // a chest
  const c=await p.evaluate(()=>{const{world:w,stage:g,herd:h}=game;h.all[0].next=1e12;for(let i=0;i<196;i++){const x=17+i%14,z=17+Math.floor(i/14),y=w.surface(x,z)+1;
-  if(Math.abs(h.all[0].at.x-x)+Math.abs(h.all[0].at.z-z)<5)continue;w.set(x,y,z,31);if(game.inView({x,y,z})){g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
+  if(Math.abs(h.all[0].at.x-x)+Math.abs(h.all[0].at.z-z)<5)continue;w.set(x,y,z,31);if(game.inView({x,y,z})&&(q=>document.elementFromPoint(q.x,q.y)?.id==='world')(game.stage.project({x:x+.5,y:y+.5,z:z+.5}))){g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
  await p.evaluate(()=>game.finds().items.push(1000,1001,1002,1003,1004));await p.mouse.click(c.x,c.y);await p.waitForTimeout(500);await shot(p,'chest');for(let i=0;i<3;i++){await p.keyboard.press('Space');await p.waitForTimeout(80)}
  await p.waitForTimeout(1500);await shot(p,'prize');await p.keyboard.press('Enter');await p.waitForTimeout(300);
  ok('chest prize is in the tray and picked',await p.evaluate(()=>game.finds().items.length===6)&&await p.$$eval('#blocks button[aria-pressed=true]',b=>b.length)===1);
@@ -219,8 +219,57 @@ const runs=[async()=>{ // mouse
 },async()=>{ // clothes out of a chest
  const p=await open({viewport:{width:1180,height:820},keepPicker:true});await p.click('#picker button:nth-child(1)');await p.click('#fresh button:nth-child(2)');await p.waitForTimeout(400);
  // clothes from a chest
- {const q=await p.evaluate(()=>{const{world:w,stage:g}=game;for(let i=0;i<196;i++){const x=17+i%14,z=17+Math.floor(i/14),y=w.surface(x,z)+1;w.set(x,y,z,31);if(game.inView({x,y,z})){game.finds().items.push(...[...Array(100).keys()],1000,1001,1002,1003);g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
+ {const q=await p.evaluate(()=>{const{world:w,stage:g}=game;for(let i=0;i<1936;i++){const x=2+i%44,z=2+Math.floor(i/44),y=w.surface(x,z)+1;w.set(x,y,z,31);if(game.inView({x,y,z})&&(q=>document.elementFromPoint(q.x,q.y)?.id==='world')(game.stage.project({x:x+.5,y:y+.5,z:z+.5}))){game.finds().items.push(...[...Array(100).keys()],1000,1001,1002,1003);g.rebuild();return g.project({x:x+.5,y:y+.5,z:z+.5})}w.set(x,y,z,0)}});
  await p.mouse.click(q.x,q.y);await p.waitForTimeout(400);for(let i=0;i<3;i++){await p.keyboard.press('Space');await p.waitForTimeout(80)}await p.waitForTimeout(1300);await shot(p,'prize-wings');ok('a chest can hold clothes',await p.evaluate(()=>game.finds().items.includes(1004)));await p.keyboard.press('Enter');await p.waitForTimeout(300);await p.click('#folk');await p.click('#racks [aria-label="Capes and bags"]');await p.click('#styles [aria-label="Butterfly wings"]');await shot(p,'maker-wings')}
+},async()=>{ // inside a house: in, decorate, drag, storeys, out, saved
+ const p=await open({viewport:{width:1180,height:820},big:true});
+ // A two-storey house with a door at the front, on level ground.
+ const door=await p.evaluate(()=>{const{world:w,stage:g}=game,y=w.surface(24,24)+1,W=5,R=8;for(let x=17;x<32;x++)for(let z=17;z<32;z++){for(let q=0;q<16;q++)w.set(x,q,z,q<y?(q===y-1?1:4):0)}
+  for(let s=0;s<2;s++)for(let x=20;x<27;x++)for(let z=20;z<26;z++){const e=x===20||x===26||z===20||z===25;if(e)for(let q=0;q<2;q++)w.place({x,y:y+s*3+q,z},s?R:W);w.place({x,y:y+2+s*3,z},W)}
+  const d={x:23,y,z:25};w.set(23,y,25,0);w.place(d,14);w.set(20,y+1,22,0);w.place({x:20,y:y+1,z:22},15,1);w.place({x:21,y,z:21},21);w.place({x:24,y,z:21},19);g.home({x:23,y,z:23});g.rebuild();return d});
+ await p.evaluate(()=>{const h=game.herd;h.add(0,0,{x:18,y:h.top(18,29),z:29}).next=1e12;h.add(7,0,{x:25,y:game.world.surface(18,29)+1,z:24}).next=1e12});
+ const at=await scr(p,door.x+.5,door.y+.5,door.z+.65),before=await p.evaluate(()=>game.stage.focus);await shot(p,'house-outside');
+ await p.mouse.click(at.x,at.y);await p.mouse.click(at.x,at.y);await p.waitForFunction(()=>game.room()&&!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});
+ ok('a double tap on the door only goes in',await p.evaluate(()=>game.world.bits.length)===0);ok('tapping the door goes inside',await p.evaluate(()=>game.room().floor.size)===20);await shot(p,'inside-empty');
+ ok('the room is all on screen, clear of the buttons',await p.evaluate(()=>{const r=game.room();return r.columns().every(c=>[0,1].every(a=>[0,1].every(b=>{const q=game.stage.project({x:c.x+a,y:r.y,z:c.z+b});return document.elementFromPoint(q.x,q.y)?.id==='world'})))}));
+ const Y=door.y,bits=()=>p.evaluate(()=>game.world.bits.map(b=>({...b})));
+ const pick=(n)=>p.click(`#blocks [aria-label="${n}"]`),click=async(x,y,z,o)=>{const q=await scr(p,x,y,z);await p.mouse.click(q.x,q.y,o)};
+ await pick('Rug');for(const[x,z]of[[22,23],[23,23],[22,24],[23,24]])await click(x+.5,Y,z+.5);
+ await pick('Teddy');await click(22.75,Y,23.75);await pick('Cake');await click(24.25,Y+.66,21.75);await pick('Fish bowl');await click(24.75,Y+.66,21.3);
+ await pick('Picture');await click(23.25,Y+1.25,21);await click(21,Y+1.25,23.75);await pick('Clock');await click(24.3,Y+1.75,21);await pick('Little lamp');await click(25.75,Y,21.25);await pick('Plant');await click(21.25,Y,24.75);
+ let b=await bits();ok('rugs, floor, table and wall all take little things',b.length===12&&b.filter(o=>o.x===24&&o.z===21&&o.k!==9).length===2,JSON.stringify(b.map(o=>[o.k,o.x,o.y-Y,o.z,o.a,o.b,o.t])));
+ await click(23.25,Y+1.25,21);b=await bits();ok('tapping a picture changes it',b.some(o=>o.k===2&&o.x===23&&o.v===1));
+ await click(24.3,Y+1.75,21);
+ // drag the teddy onto the table
+ {const a=await scr(p,22.75,Y+.17,23.75),c=await scr(p,24.25,Y+.66,21.2);await p.mouse.move(a.x,a.y);await p.mouse.down();await p.mouse.move(a.x+12,a.y-4);await p.mouse.move((a.x+c.x)/2,(a.y+c.y)/2);await p.mouse.move(c.x,c.y);await p.mouse.up()}
+ b=await bits();ok('a little thing can be dragged onto the table',b.some(o=>o.k===0&&o.x===24&&o.z===21));
+ await p.click('#undo');b=await bits();ok('undo puts it back where it was',b.some(o=>o.k===0&&o.x===22&&o.z===23));
+ await p.click('#tabs [aria-label="House things"]');await pick('Sofa');await click(25.5,Y,23.5);await pick('Bookcase');await click(22.5,Y,21.5);await pick('Bath');await click(21.5,Y,22.5);
+ ok('furniture goes in too',await p.evaluate(Y=>['Sofa','Bookcase','Bath'].length===[[25,23],[22,21],[21,22]].filter(([x,z])=>game.world.get(x,Y,z)>40).length,Y));
+ // wallpaper and carpet
+ await p.click('#tabs [aria-label="Blocks"]');await pick('Yellow');for(let x=20;x<27;x++)for(const y of[.5,1.5])if(await p.evaluate(([x,y])=>{const g=game.stage,q=g.project({x:x+.5,y,z:21}),r=g.ray(q.x,q.y),h=game.world.raycast(r.origin,r.direction,true);return h&&h.z===20&&h.x===x},[x,Y+y]))await click(x+.5,Y+y,21);
+ const count=await p.evaluate(()=>game.world.cells.reduce((n,b)=>n+(b===10),0));ok('a block tapped on a wall replaces it, even behind a table',count===10&&await get(p,24,Y+1,21)===0&&await get(p,23,Y+1,20)===10&&await get(p,23,Y+1,21)===0,count+' done');
+ await pick('White');for(const[x,z]of[[23,22],[24,22],[22,22],[25,22],[24,23],[24,24],[21,23]])await click(x+.5,Y,z+.5);await click(23.5,Y,22.5);
+ ok('and on the floor, and twice does no harm',await get(p,23,Y-1,22)===12&&await get(p,23,Y,22)===0);
+ await p.click('#dig');await click(25.5,Y,22.5);const hole=await get(p,25,Y-1,22);await pick('White');{const q=await scr(p,25,Y-.4,22.4);await p.mouse.click(q.x,q.y)}ok('a hole in the floor can be filled',hole===0&&await get(p,25,Y-1,22)===12);
+ ok('walls and all are on screen',await p.evaluate(Y=>{const q=game.stage.project({x:20,y:Y+2,z:20});return q.y>0},Y));
+ await p.mouse.move(5,815);await shot(p,'inside');
+ await p.click('#dig');await click(24.4,Y+.75,21.8);b=await bits();ok('the shovel takes one little thing away, not the table',b.length===11&&await get(p,24,Y,21)===19);
+ await p.click('#turn');await wait(p);await shot(p,'inside-turned');for(let i=0;i<3;i++)await p.click('#turn');await wait(p);
+ ok('only friends in the room are here',await p.evaluate(()=>game.herd.all.map(c=>game.herd.here(c)).join())==='false,true');
+ await p.click('#above');await p.waitForFunction(()=>!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});ok('upstairs',await p.evaluate(()=>game.room().y)===Y+3);await shot(p,'upstairs');await p.click('#below');
+ // keyboard only
+ await p.keyboard.press('t');for(let i=0;i<8&&await p.evaluate(()=>game.tool())<2000;i++)await p.keyboard.press('t');await p.keyboard.press('1');const n=(await bits()).length;await p.keyboard.press('ArrowUp');await p.keyboard.press('Space');ok('keyboard places a little thing',(await bits()).length===n+1);
+ await p.keyboard.press('Backspace');ok('and takes it away',(await bits()).length===n);
+ await p.click('#sky');await p.waitForFunction(()=>game.stage.dark===1,null,{timeout:15000}).catch(()=>{});await p.mouse.move(5,815);await shot(p,'inside-night');await p.click('#sky');
+ await p.keyboard.press('Escape');ok('Escape goes out, and the outdoor tools are back',await p.evaluate(()=>!game.room()&&!game.world.view&&game.tool()===1)&&!await p.isVisible('#tabs [aria-label="Little things"]')&&await p.isVisible('#find'));
+ await p.keyboard.press('i');ok('the keyboard can go in',await p.evaluate(()=>!!game.room()));await p.click('#leave');
+ await p.waitForFunction(()=>!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});await shot(p,'house-after');
+ await p.keyboard.press('i');const kept=JSON.stringify(await bits());await p.waitForTimeout(1500);await p.click('#home',{force:true});await p.click('#kept button');await p.waitForTimeout(300);
+ ok('everything is still in the house next time',kept===JSON.stringify(await bits())&&await p.evaluate(()=>!game.room()&&!game.world.view));
+ await p.keyboard.press('i');await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});await shot(p,'inside-phone');
+ await p.setViewportSize({width:844,height:390});await p.waitForTimeout(300);await p.waitForFunction(()=>!game.stage.glide&&!game.stage.zoomGoal,null,{timeout:15000});await shot(p,'inside-phone-wide');
+ const cut=await p.$$eval('.panel button',b=>b.filter(e=>e.checkVisibility({visibilityProperty:true})&&!e.closest('#blocks')).filter(e=>{const r=e.getBoundingClientRect();return r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight||r.width<50||r.height<40}).map(e=>e.ariaLabel).join());ok('buttons fit a phone inside',!cut,cut);
 }]
 const only=process.argv[2];const queue=only?[runs[only]]:runs
 // Two at a time: more just starve each other when rendering without a graphics card.

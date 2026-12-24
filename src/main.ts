@@ -1,19 +1,21 @@
 import './style.css'
-import { BLOCKS, id, isTreasure, SURPRISE } from './blocks'
+import { BLOCKS, id, isCube, isTreasure, SURPRISE } from './blocks'
 import { raise, surpriseAt } from './buildings'
 import { CREATURES } from './creatures'
 import { Herd, type Critter } from './herd'
 import { History } from './history'
 import { listen } from './input'
+import { anywhere, changedBit, fits, LITTLE, LITTLE_FROM, MOST, place, spotFor, wallOf } from './little'
 import { FACE, grown, landscape, meadow, miniature, THEMES, type Theme } from './land'
 import { Maker } from './maker'
 import { Reveal } from './reveal'
+import { roomBehind, storey, type Room } from './rooms'
 import { keepSmall, openWorld, readChild, readWorld, SHELF, writeChild, writeWorld, type Child } from './save'
 import { play, sound, wake } from './sound'
 import { Stage } from './stage'
 import { dug, hint, isNatural, open, stock, warmth, type Finds, type Prize } from './treasure'
 import { anyone, CROWD, PERSON, RARE, RARE_FROM, STYLES } from './wear'
-import { besides, OPEN, World, type Cell, type Hit } from './world'
+import { besides, OPEN, World, type Bit, type Cell, type Hit } from './world'
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!
 const $$ = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)]
@@ -30,12 +32,15 @@ const scenes = Object.fromEntries(THEMES.map((kind) => [kind, stage.diorama(mini
 
 let child = 0 // whose shelf is open: star, heart or moon
 let shelf: Child = readChild(0)
-let place = -1 // which world on that shelf, or -1
+let slot = -1 // which world on that shelf, or -1
 let theme: Theme = 'meadow'
 let touched = false // a world only joins the shelf once something is changed in it
 let finds: Finds = shelf.finds
-const log = new History(world)
-let tool = 1 // a block id, or DIG
+let log = new History(world)
+/** Indoors, the outdoor undo steps wait here. */
+let outdoors: { log: History; tool: number; picture: string; door: Cell } | null = null
+let room: Room | null = null
+let tool = 1 // a block id, DIG, or LITTLE_FROM + a little thing
 let spin = 0 // extra quarter turns, remembered from the last piece turned
 let latest: Cell | null = null // the piece just placed, which the turn button turns
 let cursor: { x: number; z: number } | null = null // keyboard only
@@ -66,9 +71,9 @@ function saveSoon() { touched = true; clearTimeout(pending); pending = window.se
 function saveNow() {
   clearTimeout(pending)
   pending = 0
-  if (place < 0 || !touched) return
-  if (!shelf.worlds.includes(place)) shelf.worlds.push(place)
-  writeWorld(child, place, world, { theme, out: herd.all.map((c) => c.kind), picture: stage.snapshot(SKY[theme], world.homestead()) })
+  if (slot < 0 || !touched) return
+  if (!shelf.worlds.includes(slot)) shelf.worlds.push(slot)
+  writeWorld(child, slot, world, { theme, out: herd.all.map((c) => c.kind), picture: outdoors?.picture ?? stage.snapshot(SKY[theme], world.homestead()) })
   writeChild(child, shelf)
 }
 addEventListener('pagehide', () => { if (pending) saveNow() })
@@ -95,7 +100,7 @@ function showWorlds(whose: number) {
   shelf = readChild(child)
   finds = shelf.finds
   dressEveryone()
-  place = -1
+  slot = -1
   $('#whose').replaceChildren(cards[child].querySelector('svg')!.cloneNode(true))
   fresh.replaceChildren()
   if (shelf.worlds.length < SHELF) for (const kind of THEMES) {
@@ -118,7 +123,9 @@ $('#back').addEventListener('click', () => { play.tap(); showPicker() })
 
 function start(kind: Theme) {
   theme = kind
-  place = Math.max(-1, ...shelf.worlds) + 1
+  slot = Math.max(-1, ...shelf.worlds) + 1
+  world.bits = []
+  world.view = null
   landscape(world, theme, 1 + Math.floor(Math.random() * 1e9))
   // The newest friends come along.
   arrive([...finds.creatures.slice(-2), ...people().map((_, i) => PERSON + i).slice(-2)])
@@ -129,7 +136,9 @@ function resume(id: number) {
   const saved = openWorld(save, world.w)
   if (!saved) return play.no() // damaged: leave it alone rather than overwrite it
   theme = save.theme
-  place = id
+  slot = id
+  world.view = null
+  world.bits = saved.w === world.w ? saved.bits : []
   if (saved.w === world.w) { world.cells.set(saved.cells); world.meta.set(saved.meta) }
   else { // from before the land grew
     keepSmall(child, id, save)
@@ -154,6 +163,10 @@ function dressEveryone() {
 
 function arrive(friends: number[], wider = false) {
   world.cut = world.h - 1
+  world.view = null
+  if (outdoors) log = outdoors.log
+  outdoors = room = herd.room = null
+  document.body.classList.remove('inside')
   stock(world, Math.random)
   log.clear()
   herd.all = []
@@ -177,7 +190,7 @@ function arrive(friends: number[], wider = false) {
   redraw()
   show('world')
 }
-function goHome() { play.tap(); saveNow(); showWorlds(child) }
+function goHome() { play.tap(); if (room) goOut(true); saveNow(); showWorlds(child) }
 $('#home').addEventListener('click', goHome)
 
 // --- tools -----------------------------------------------------------------
@@ -185,25 +198,26 @@ $('#home').addEventListener('click', goHome)
 const tray = $('#blocks')
 const dig = $<HTMLButtonElement>('#dig')
 const tabs = $$<HTMLButtonElement>('#tabs button')
-const TABS = [undefined, 'house', 'treasure'] as const
+const TABS = [undefined, 'house', 'treasure', 'little'] as const
 let tab: (typeof TABS)[number]
-;[icons.blocks[id('Brick') - 1], icons.blocks[id('Door') - 1], icons.blocks[id('Chest') - 1]].forEach((src, i) => { tabs[i].querySelector('img')!.src = src })
+;[icons.blocks[id('Brick') - 1], icons.blocks[id('Door') - 1], icons.blocks[id('Chest') - 1]].concat(icons.little[0]).forEach((src, i) => { tabs[i].querySelector('img')!.src = src })
 
 const tools = new Map<number, HTMLButtonElement>()
-const choices = () => BLOCKS.flatMap((b, i) => (!b.hidden && b.tab === tab && (tab !== 'treasure' || finds.items.includes(i + 1)) ? [i + 1] : []))
+const choices = (): number[] => tab === 'little' ? LITTLE.map((_, i) => LITTLE_FROM + i) : BLOCKS.flatMap((b, i) => (!b.hidden && !(room && b.first) && b.tab === tab && (tab !== 'treasure' || finds.items.includes(i + 1)) ? [i + 1] : []))
   .sort((a, b) => Number(!!BLOCKS[b - 1].first) - Number(!!BLOCKS[a - 1].first))
 
 function drawTray() {
   tray.replaceChildren()
   tools.clear()
   for (const block of choices()) {
-    const b = button(tray, BLOCKS[block - 1].name, icons.blocks[block - 1])
+    const b = block >= LITTLE_FROM ? button(tray, LITTLE[block - LITTLE_FROM].name, icons.little[block - LITTLE_FROM]) : button(tray, BLOCKS[block - 1].name, icons.blocks[block - 1])
     b.addEventListener('click', () => { play.tap(); pick(block) })
     b.setAttribute('aria-pressed', String(block === tool))
     tools.set(block, b)
   }
   tray.scrollLeft = 0
   tabs[2].hidden = !finds.items.some((item) => item < RARE_FROM)
+  tabs[3].hidden = !room
   tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i] === tab)))
 }
 tabs.forEach((b, i) => b.addEventListener('click', () => {
@@ -216,7 +230,7 @@ dig.addEventListener('click', () => { play.tap(); pick(DIG) })
 function pick(next: number) {
   tool = next
   latest = null
-  if (tool !== DIG) { tab = BLOCKS[tool - 1].tab; if (!tools.has(tool)) drawTray() }
+  if (tool !== DIG) { tab = tool >= LITTLE_FROM ? 'little' : BLOCKS[tool - 1].tab; if (!tools.has(tool)) drawTray() }
   dig.setAttribute('aria-pressed', String(tool === DIG))
   tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(TABS[i] === tab)))
   for (const [block, b] of tools) b.setAttribute('aria-pressed', String(block === tool))
@@ -240,6 +254,8 @@ function digAt(c: Cell) {
   const natural = isNatural(world, c)
   const seen = exposedFinds()
   let block = 0
+  const last = world.bits.filter((b) => same(b, c))
+  if (last.length && BLOCKS[world.get(c.x, c.y, c.z) - 1]?.shape) return takeBit(last[last.length - 1]) // clear the table first
   log.record([c], () => { block = world.dig(c) })
   if (!block) return refuse(c)
   play.dig()
@@ -285,12 +301,13 @@ function spotted(c: Cell) {
     }
     const far = (s: Cell) => Math.hypot(s.x - c.x, s.z - c.z)
     spots.sort((p, q) => far(p) - far(q))
-    at = spots.find((s) => {
+    const plain = (s: Cell) => {
       world.set(s.x, s.y, s.z, kind)
       const good = inView(s)
       world.set(s.x, s.y, s.z, 0)
       return good
-    }) ?? c
+    }
+    at = spots.find((s) => stage.sees(s) && plain(s)) ?? spots.find(plain) ?? c
     world.set(at.x, at.y, at.z, kind)
   }
   play.spotted()
@@ -306,7 +323,7 @@ const turnable = () => latest && world.get(latest.x, latest.y, latest.z) === too
 const spinner = $('#spin')
 /** The turn button shows the piece the way it faces on screen right now. */
 function showSpin() {
-  const pictures = tool === DIG ? [] : icons.turned[tool - 1]
+  const pictures = (tool === DIG ? [] : icons.turned[tool - 1]) ?? []
   spinner.hidden = !pictures.length
   if (!pictures.length) return
   const c = turnable()
@@ -331,6 +348,7 @@ spinner.addEventListener('click', () => {
 
 function placeAt(c: Cell, against: Cell) {
   if (tool === SURPRISE) return buildAt(c, against)
+  if (room && !world.seen(c)) return refuse(against)
   const def = BLOCKS[tool - 1]
   let placed = false
   if (world.inside(c.x, c.y, c.z)) log.record([c, ...besides(c).filter((n) => world.inside(n.x, n.y, n.z))], () => {
@@ -361,7 +379,7 @@ function buildAt(c: Cell, against: Cell) {
 
 function undo() {
   const cells = log.undo()
-  if (!cells.length) return play.no()
+  if (!cells) return play.no()
   play.undo()
   const c = turnable()
   if (c) spin = ((world.metaAt(c) & 3) - stage.quarter + 4) % 4
@@ -378,6 +396,8 @@ function use(c: Cell, face: 'top' | 'side' | 'key') {
   if (!def || !def.turns) return false
   const meta = world.metaAt(c)
   if (def.shape === 'door' && face !== 'top') {
+    const inside = !room && roomBehind(world, c)
+    if (inside) { goIn(inside, c); return true }
     world.setMeta(c, meta ^ OPEN)
     if (tool === block) latest = c
     play.door(!(meta & OPEN))
@@ -390,12 +410,13 @@ function use(c: Cell, face: 'top' | 'side' | 'key') {
   return true
 }
 
-function redraw() { stage.rebuild(); showLayers(); showSpin(); $('#undo').ariaDisabled = String(log.empty) }
+function redraw() { if (room) look(); stage.rebuild(); showLayers(); showSpin(); $('#undo').ariaDisabled = String(log.empty) }
 function changed() { redraw(); saveSoon() }
 
-function hit(x: number, y: number) {
+/** The block under a finger. `through` looks past furniture, for papering the wall or floor behind it. */
+function hit(x: number, y: number, through = false) {
   const ray = stage.ray(x, y)
-  return world.raycast(ray.origin, ray.direction)
+  return world.raycast(ray.origin, ray.direction, through)
 }
 const beside = (h: Hit): Cell => ({ x: h.x + h.nx, y: h.y + h.ny, z: h.z + h.nz })
 
@@ -427,7 +448,7 @@ function lift(finger: number, c: Critter) {
 function carryTo(finger: number, over: Cell) {
   const hold = holds.get(finger)
   const at = hold && world.inside(over.x, 0, over.z) && herd.landing(hold.c, over)
-  if (!at) return
+  if (!at || (room && !room.has(at))) return
   hold.at = at
   herd.carry(hold.c, at)
   if (finger !== KEYS_HAND) stage.setFrame(null)
@@ -448,40 +469,225 @@ listen(canvas, stage, {
   grab(finger, x, y) {
     if (screen !== 'world') return false
     const c = critterAt(x, y, hit(x, y))
-    if (!c || c.held) return false
+    if (!c) return liftBit(finger, x, y)
+    if (c.held) return false
     cursor = null
     lift(finger, c)
     return true
   },
   carry(finger, x, y) {
+    if (moving.has(finger)) return carryBit(finger, x, y)
     const h = hit(x, y)
     if (!h) return
     const shape = BLOCKS[world.shown(h.x, h.y, h.z) - 1]?.shape
     carryTo(finger, shape === 'chair' || shape === 'bed' ? { x: h.x, y: h.y + 1, z: h.z } : beside(h))
   },
-  drop: letGo,
+  drop(finger) { if (moving.has(finger)) dropBit(finger); else letGo(finger) },
   tap(x, y, second) {
-    if (screen !== 'world') return
+    if (screen !== 'world' || performance.now() < flying) return
     cursor = null
     stage.setFrame(null)
-    const h = hit(x, y)
+    const h = hit(x, y, papering() && !second)
     const friend = critterAt(x, y, h)
     if (friend) return pet(friend.kind)
+    const thing = papering() && !second ? null : bitAt(x, y, h)
+    if (thing) return tool === DIG || second ? takeBit(thing) : tapBit(thing)
     if (!h) return
     if (isTreasure(world.get(h.x, h.y, h.z)) && world.exposed(h.x, h.y, h.z)) return openFind(h)
     if (tool === DIG || second) return digAt(h)
-    if (!use(h, h.ny ? 'top' : 'side')) placeAt(beside(h), h)
+    if (tool >= LITTLE_FROM) {
+      if (BLOCKS[world.get(h.x, h.y, h.z) - 1].shape === 'door') return void use(h, 'side')
+      return putBit(aim(tool - LITTLE_FROM, x, y, h), h)
+    }
+    if (use(h, h.ny ? 'top' : 'side')) return
+    if (papers(h, beside(h))) paper(h)
+    else placeAt(beside(h), h)
   },
   hover(x, y) {
     if (screen !== 'world') return
     cursor = null
-    const h = hit(x, y)
+    const h = hit(x, y, papering())
     canvas.style.cursor = critterAt(x, y, h) ? 'grab' : ''
-    const spot = h && (tool === DIG || isTreasure(world.shown(h.x, h.y, h.z)) ? h : beside(h))
-    stage.setFrame(spot && world.inside(spot.x, spot.y, spot.z) && !critterAt(x, y, h) ? spot : null)
+    if (tool >= LITTLE_FROM) {
+      const b = h && !bitAt(x, y, h) ? aim(tool - LITTLE_FROM, x, y, h) : null
+      return b && fits(world, b) ? stage.markBit(b) : stage.setFrame(null)
+    }
+    const spot = h && (tool === DIG || papers(h, beside(h)) || isTreasure(world.shown(h.x, h.y, h.z)) ? h : beside(h))
+    stage.setFrame(spot && world.inside(spot.x, spot.y, spot.z) && (!room || world.seen(spot)) && !critterAt(x, y, h) ? spot : null)
   },
   leave() { if (!cursor) stage.setFrame(null) },
 })
+
+// --- inside a house ----------------------------------------------------------
+
+function look() { world.view = room!.view(stage.quarter); showFloors() }
+/** Arrows for the storeys above and below, when there are any. */
+function showFloors() {
+  $('#above').hidden = !storey(world, room!, 1)
+  $('#below').hidden = !storey(world, room!, -1)
+}
+/** Taps wait until the camera has nearly arrived, so an eager double tap on a door does nothing extra. */
+let flying = 0
+function goIn(next: Room, door: Cell) {
+  play.enter()
+  if (!room) {
+    peel(false)
+    outdoors = { log, tool, picture: stage.snapshot(SKY[theme], world.homestead()), door }
+    log = new History(world)
+  }
+  dropAll()
+  room = herd.room = next
+  cursor = null
+  document.body.classList.add('inside')
+  look()
+  stage.enter(room, door)
+  herd.focus = room.middle
+  if (tool < LITTLE_FROM) { tab = undefined; pick(LITTLE_FROM) }
+  redraw()
+  flying = performance.now() + 450 // from now, not from the tap: a slow machine may take a moment to get here
+}
+function goOut(quietly = false) {
+  if (!room || !outdoors) return
+  if (!quietly) play.leave()
+  dropAll()
+  const { door } = outdoors
+  log = outdoors.log
+  room = herd.room = world.view = null
+  const next = outdoors.tool
+  outdoors = null
+  cursor = null
+  document.body.classList.remove('inside')
+  stage.enter(null, door)
+  drawTray()
+  pick(next)
+  redraw()
+  flying = quietly ? 0 : performance.now() + 450
+}
+/** Up and down: a storey indoors, a layer outdoors. */
+function floor(way: 1 | -1) {
+  if (!room) return way > 0 ? layerUp() : layerDown()
+  const next = storey(world, room, way)
+  if (next) goIn(next, outdoors!.door)
+  else play.no()
+}
+$('#leave').addEventListener('click', () => goOut())
+$('#above').addEventListener('click', () => floor(1))
+$('#below').addEventListener('click', () => floor(-1))
+
+/** For the keyboard: the house nearest the cursor, or nearest the middle of the view. */
+function enterNearest() {
+  const eye = cursor ?? stage.focus, doors: Cell[] = []
+  world.cells.forEach((block, i) => {
+    if (block && BLOCKS[block - 1].shape === 'door') doors.push({ x: i % world.w, y: Math.floor(i / (world.w * world.d)), z: Math.floor(i / world.w) % world.d })
+  })
+  const far = (c: Cell) => Math.hypot(c.x - eye.x, c.z - eye.z)
+  for (const door of doors.sort((a, b) => far(a) - far(b))) {
+    const next = roomBehind(world, door)
+    if (next) return goIn(next, door)
+  }
+  play.no()
+}
+function nearestFloor(r: Room) {
+  const far = (c: Cell) => Math.hypot(c.x + 0.5 - r.middle.x, c.z + 0.5 - r.middle.z)
+  const { x, z } = r.columns().sort((a, b) => far(a) - far(b))[0]
+  return { x, z }
+}
+
+// --- little things -------------------------------------------------------------
+
+function aim(k: number, x: number, y: number, h: Hit) {
+  const { origin, direction } = stage.ray(x, y)
+  const b = spotFor(world, k, h, origin, direction, facing())
+  return b && world.seen(b) ? b : null
+}
+/** The little thing under a finger. A rug only counts when tidying up or choosing rugs, so things can be put on it. */
+function bitAt(x: number, y: number, h: Hit | null): Bit | null {
+  if (!room) return null
+  const { origin: o, direction: d } = stage.ray(x, y), reach = Math.max(0.24, 24 / stage.scale)
+  let best: Bit | null = null, near = reach
+  for (const b of world.bits) {
+    const { sort } = LITTLE[b.k]
+    if (sort === 'rug' || !world.seen(b) || (sort === 'wall' && !world.seen(wallOf(b)))) continue
+    const p = place(world, b), v = { x: p.x - o.x, y: p.y + (sort === 'wall' ? 0 : 0.17) - o.y, z: p.z - o.z }
+    const t = v.x * d.x + v.y * d.y + v.z * d.z, off = Math.hypot(v.x - d.x * t, v.y - d.y * t, v.z - d.z * t)
+    if (off < near) { near = off; best = b }
+  }
+  if (best || !h || !(tool === DIG || tool === LITTLE_FROM + RUG)) return best
+  const c = h.ny ? { x: h.x, y: h.y + 1, z: h.z } : h
+  return world.bits.find((b) => b.k === RUG && same(b, c)) ?? null
+}
+const RUG = LITTLE.findIndex((l) => l.sort === 'rug')
+
+/** Indoors, a block tapped on a wall or floor replaces it, like wallpaper. It still fills a hole that has been dug. */
+const papering = () => !!room && tool < LITTLE_FROM && isCube(tool)
+function papers(c: Cell, over: Cell) {
+  if (!papering() || !isCube(world.get(c.x, c.y, c.z)) || c.y < room!.y - 1) return false
+  const hole = world.seen(over) && (over.y < room!.y || !room!.covers(over.x, over.z))
+  return !hole
+}
+function paper(c: Cell) {
+  if (world.get(c.x, c.y, c.z) === tool) return // already that: an eager second tap does nothing
+  log.record([c], () => { world.dig(c); world.place(c, tool) })
+  play.place(tool)
+  changed()
+  stage.animate(c, 'pop')
+}
+
+function putBit(b: Bit | null, against: Cell) {
+  if (!b || !fits(world, b) || world.bits.length >= MOST) return refuse(against)
+  // Another of the same looks like the last one, so a big rug is easy to lay.
+  const twin = world.bits.filter((o) => o.k === b.k).pop()
+  const next = twin && LITTLE[b.k].sort === 'rug' ? { ...b, v: twin.v } : b
+  log.record([], () => { world.bits = [...world.bits, next] })
+  play.place(b.k)
+  changed()
+  twinkleBit(next)
+}
+function takeBit(b: Bit) {
+  log.record([], () => { world.bits = world.bits.filter((o) => o !== b) })
+  play.undo()
+  changed()
+}
+/** Tapping a little thing changes how it looks, or turns it. */
+function tapBit(b: Bit) {
+  const next = changedBit(b)
+  log.record([], () => { world.bits = world.bits.map((o) => (o === b ? next : o)) })
+  play.star(next.v || next.t)
+  changed()
+  twinkleBit(next)
+}
+function twinkleBit(b: Bit) { const p = place(world, b); stage.twinkle({ x: p.x - 0.5, y: p.y, z: p.z - 0.5 }) }
+
+/** Little things being dragged, by finger: `from` is where it was picked up. */
+const moving = new Map<number, { from: Bit; now: Bit }>()
+function liftBit(finger: number, x: number, y: number) {
+  const b = bitAt(x, y, hit(x, y))
+  if (!b || [...moving.values()].some((m) => m.now === b)) return false
+  moving.set(finger, { from: b, now: b })
+  play.tap()
+  return true
+}
+function carryBit(finger: number, x: number, y: number) {
+  const m = moving.get(finger)!, h = hit(x, y), to = h && aim(m.from.k, x, y, h)
+  if (!to) return
+  const next = { ...to, v: m.from.v, t: LITTLE[m.from.k].sort === 'wall' ? to.t : m.from.t }
+  if (!fits(world, next, m.now) || (['x', 'y', 'z', 'a', 'b', 't'] as const).every((key) => next[key] === m.now[key])) return
+  world.bits = world.bits.map((o) => (o === m.now ? next : o))
+  m.now = next
+  stage.rebuild()
+}
+function dropBit(finger: number) {
+  const m = moving.get(finger)
+  if (!m) return
+  moving.delete(finger)
+  if (m.now === m.from) return
+  // One step to undo, however far it was dragged.
+  world.bits = world.bits.map((o) => (o === m.now ? m.from : o))
+  log.record([], () => { world.bits = world.bits.map((o) => (o === m.from ? m.now : o)) })
+  play.place(1)
+  changed()
+}
+function dropAll() { [...moving.keys()].forEach(dropBit); [...holds.keys()].forEach(letGo) }
 
 // --- opening a find --------------------------------------------------------
 
@@ -627,7 +833,8 @@ $('#ready').addEventListener('click', () => {
   const { kind } = maker
   if (kind >= PERSON) keepLook()
   closeMaker('world')
-  if (!herd.all.some((c) => c.kind === kind)) { herd.focus = stage.focus; herd.add(kind, performance.now()); saveSoon() }
+  // Anyone who is out in the world comes in to join the child.
+  if (!herd.all.some((c) => c.kind === kind && herd.here(c))) { herd.focus = stage.focus; herd.add(kind, performance.now()); saveSoon() }
   const c = herd.all.find((o) => o.kind === kind)!
   stage.bringIntoView(c.at)
   pet(kind)
@@ -713,7 +920,7 @@ herd.onDoor = (at, open) => {
 $('#in').addEventListener('click', () => stage.zoom(1.3))
 $('#out').addEventListener('click', () => stage.zoom(1 / 1.3))
 $('#turn').addEventListener('click', () => { play.turn(); turn(1) })
-function turn(q: number) { stage.setFrame(null); stage.turn(q); showSpin(); if (cursor) showCursor() }
+function turn(q: number) { stage.setFrame(null); stage.turn(q); if (room) { look(); stage.rebuild() } showSpin(); if (cursor) showCursor() }
 
 /** Back to what they built. Already there, or nothing built yet: out to see the whole world. */
 function find() {
@@ -754,11 +961,13 @@ const ARROWS: Record<string, number> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2
 const STEPS = [[0, -1], [1, 0], [0, 1], [-1, 0]]
 
 function move(arrow: number) {
-  if (!cursor) cursor = { x: world.w >> 1, z: world.d >> 1 }
+  if (!cursor) cursor = room ? nearestFloor(room) : { x: world.w >> 1, z: world.d >> 1 }
   else {
+    const was = { ...cursor }
     const [dx, dz] = STEPS[(arrow - stage.quarter + 4) % 4]
     cursor.x = Math.min(world.w - 1, Math.max(0, cursor.x + dx))
     cursor.z = Math.min(world.d - 1, Math.max(0, cursor.z + dz))
+    if (room && !room.covers(cursor.x, cursor.z)) cursor = was
   }
   if (cursor) { const c = cursorCell()!; carryTo(KEYS_HAND, { ...cursor, y: world.surface(cursor.x, cursor.z) + 1 }); if (holds.has(KEYS_HAND)) stage.bringIntoView(c) }
   showCursor()
@@ -775,7 +984,15 @@ function act(how: 'dig' | 'place' | 'use') {
   const { x, z } = cursor
   const c = { x, y: world.surface(x, z), z }
   if (isTreasure(world.shown(x, c.y, z))) return openFind(c)
-  if (how === 'dig') digAt(c)
+  const here = world.bits.filter((b) => b.x === x && b.z === z && b.y >= c.y && world.seen(b))
+  const last = here[here.length - 1]
+  if (room && last && how !== 'place') { if (how === 'dig') takeBit(last); else tapBit(last) }
+  else if (how === 'dig') digAt(c)
+  else if (how === 'place' && tool >= LITTLE_FROM) {
+    const k = tool - LITTLE_FROM, turn = facing(), over = { ...c, y: c.y + 1 }
+    putBit(anywhere(world, k, c, turn, (s) => world.seen(s)) ?? anywhere(world, k, over, turn, (s) => world.seen(s)), c)
+  }
+  else if (how === 'place' && papers(c, { ...c, y: c.y + 1 })) paper(c)
   else if (how === 'place') placeAt({ ...c, y: c.y + 1 }, c)
   else {
     const friend = herd.all.find((o) => o.at.x === x && o.at.z === z)
@@ -795,8 +1012,8 @@ const KEYS: Record<string, () => void> = {
   d: () => pick(DIG), 0: () => pick(DIG), ',': () => step(-1), '.': () => step(1),
   t: () => { const open = tabs.filter((b) => !b.hidden); open[(open.findIndex((b) => b.ariaPressed === 'true') + 1) % open.length].click() },
   '+': () => stage.zoom(1.3), '=': () => stage.zoom(1.3), '-': () => stage.zoom(1 / 1.3),
-  q: () => turn(-1), e: () => turn(1), c: () => openBook('creatures'), p: () => $('#folk').click(), g: handle, w: find, h: goHome, u: undo, n: () => setNight(!stage.night), m: () => speaker.click(), l: () => $('#peel').click(),
-  PageUp: layerUp, PageDown: layerDown, ']': layerUp, '[': layerDown,
+  q: () => turn(-1), e: () => turn(1), c: () => openBook('creatures'), p: () => $('#folk').click(), g: handle, i: () => (room ? goOut() : enterNearest()), w: () => { if (!room) find() }, h: goHome, u: undo, n: () => setNight(!stage.night), m: () => speaker.click(), l: () => { if (!room) $('#peel').click() },
+  PageUp: () => floor(1), PageDown: () => floor(-1), ']': () => floor(1), '[': () => floor(-1),
 }
 for (let i = 1; i <= 9; i++) KEYS[i] = () => { const block = choices()[i - 1]; if (block) pick(block) }
 
@@ -807,6 +1024,7 @@ addEventListener('keydown', (e) => {
   if (screen === 'book' && e.key === 'Escape') return shutBook()
   if (screen === 'maker' && e.key === 'Escape') return closeMaker('book')
   if (screen !== 'world') return // the other screens are plain buttons
+  if (room && e.key === 'Escape') return goOut()
   if (e.key in ARROWS) {
     if (document.activeElement === gauge && e.key === 'ArrowUp') layerUp()
     else if (document.activeElement === gauge && e.key === 'ArrowDown') layerDown()
@@ -835,7 +1053,7 @@ setInterval(() => {
   const now = performance.now()
   if (screen === 'world' && now > nextHint) {
     nextHint = now + 3200
-    const c = hint(world, Math.random, (at) => stage.sees(at))
+    const c = !room && hint(world, Math.random, (at) => stage.sees(at))
     if (c && c.y <= world.cut) stage.twinkle(c)
   }
   if (screen === 'world' && (clock += 0.2) > (stage.night ? NIGHT : DAY)) setNight(!stage.night)
@@ -848,8 +1066,8 @@ showPicker()
 
 if (import.meta.env.DEV) {
   const plain = () => {
-    child = 0; shelf = { v: 2, finds: { creatures: [], items: [], dry: 0 }, worlds: [] }; finds = shelf.finds; dressed = -1; dressEveryone(); theme = 'meadow'; place = 0
-    meadow(world); arrive([])
+    child = 0; shelf = { v: 2, finds: { creatures: [], items: [], dry: 0 }, worlds: [] }; finds = shelf.finds; dressed = -1; dressEveryone(); theme = 'meadow'; slot = 0
+    world.bits = []; world.view = null; meadow(world); arrive([])
   }
-  Object.assign(window, { game: { world, stage, herd, finds: () => finds, shelf: () => shelf, cursor: () => cursor, plain, inView, sharp: (on: boolean) => { stage.detail = on ? 2 : 0.25; stage.resize() } } })
+  Object.assign(window, { game: { world, stage, herd, finds: () => finds, shelf: () => shelf, cursor: () => cursor, room: () => room, tool: () => tool, plain, inView, sharp: (on: boolean) => { stage.detail = on ? 2 : 0.25; stage.resize() } } })
 }

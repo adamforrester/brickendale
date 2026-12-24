@@ -26,6 +26,7 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - `src/stage.ts` three.js rendering and camera. Block patterns are drawn in the shader; there are no textures.
 - `src/land.ts` random landscapes for the four themes. `src/buildings.ts` surprise buildings and fitting them in. `src/history.ts` undo.
 - `src/treasure.ts` burying, finding and opening treasure. `src/creatures.ts` who can hatch. `src/herd.ts` how they wander, sit and go to bed. `src/save.ts` saves.
+- `src/rooms.ts` finding the room behind a door and what to show inside it. `src/little.ts` little things and where they can go (append only). `src/trinkets.ts` their models.
 - `src/wear.ts` lists of looks and clothes (append only). `src/people.ts` people and clothing models. `src/maker.ts` the dress-up room.
 - `src/models.ts` every creature and furniture model, built in code. `src/reveal.ts` the opening moment. `src/sound.ts` synthesised sound.
 - `src/input.ts` mouse, touch and pinch. `src/main.ts` tools, layers, keyboard, wiring.
@@ -36,7 +37,7 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 ## Done means
 `npm test`, `npm run play` and `npm run build` pass, you have looked at the pictures in `test/shots/`, and `PROGRESS.md` is current.
 
-`npm run play 3` runs one scenario (0-10). Rendering is software-only and slow in a container.
+`npm run play 3` runs one scenario (0-11). Rendering is software-only and slow in a container.
 
 ## Decisions
 - **Rarity without the slot machine.** Kids love seeing whether a find is rare, so finds have 1-3 stars. But every find is new until the set is complete, nothing can be bought or missed, and nothing is timed.
@@ -50,6 +51,11 @@ Build, dig, discover something exciting, build around it, feel it's yours, save,
 - **Creatures and people drift towards wherever the child is looking**, so nobody gets lost in a big world.
 - **A finger that starts on somebody picks them up**; anywhere else it drags the view.
 - **Basic clothes are all free.** Five special ones come from chests, shown as shadows until found.
+- **Inside is the real building**, not a separate place: the same cells, with the ceiling and near walls left undrawn (`World.view`). So what is built outside and inside always agree.
+- **Tapping a door from outside goes in.** Inside, tapping it opens or closes it. A house needs no roof, and gaps one block wide are forgiven. A door that leads nowhere just opens.
+- **Indoors, a block replaces the wall or floor it is tapped on**, looking past furniture, like wallpaper. Stacking blocks in a small room only got in the way.
+- **Little things** sit on a half-block grid. Tapping one changes its look or turns it, dragging moves it, the shovel takes it away. They need something to rest on and vanish with it; undo brings both back.
+- **Indoor and outdoor undo are separate**, so undo never changes something the child can't see.
 - **Every finger is its own tap**, so two children can build on one iPad. Only fingers that land together and move are a pinch.
 - **No online play yet.** Two iPads in one world would change the rules on multiplayer and on-device saves. The creator has to decide that first.
 - **Layers are behind a button.** Children didn't understand them in the main view.
